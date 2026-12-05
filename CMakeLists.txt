@@ -149,7 +149,9 @@ if(ALBA_BUILD_TESTS)
     target_include_directories(alba_tests PRIVATE ${doctest_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/tests)
     target_link_libraries(alba_tests PRIVATE alba_logic)
     target_compile_definitions(alba_tests PRIVATE
-        ALBA_LEVEL_DIR="${CMAKE_SOURCE_DIR}/assets/levels")
+        ALBA_LEVEL_DIR="${CMAKE_SOURCE_DIR}/assets/levels"
+        # Let doctest include <ostream> etc. itself (MSVC needs it to print string_view).
+        DOCTEST_CONFIG_USE_STD_HEADERS)
     alba_set_warnings(alba_tests)
     add_test(NAME alba_tests COMMAND alba_tests)
 endif()

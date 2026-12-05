@@ -79,6 +79,8 @@ public:
     /// Kato offers a ffene. Returns true if Kizikiza fell asleep.
     bool feed();
     void shrink();
+    /// Move the sleeping body (used to push it out of walls when it falls asleep).
+    void placeBody(Vec2 center);
 
     // ---- read-only accessors (const member functions) ------------------------
     [[nodiscard]] KizState state() const { return state_; }

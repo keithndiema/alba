@@ -65,6 +65,7 @@ std::optional<Script> solutionFor(const std::string& file) {
     if (file == "04_sweet_ffene.txt")
         return Script{
             WalkTo{tileX(13)},     // picks up the ffene on the way
+            Hold{0.1f, false, 1},  // face the wall, so Kizikiza floats behind Kato
             WaitUntil{kizSettled}, // Kizikiza catches up
             Feed{},
             WaitUntil{kizLanded},
@@ -111,6 +112,7 @@ std::optional<Script> solutionFor(const std::string& file) {
             WalkTo{tileX(15)},
             Paint{{16 * T, 12 * T, 8 * T, 24}}, // a glowing bridge in the dark
             WalkTo{tileX(32)},
+            Hold{0.1f, false, 1}, // face the wall
             WaitUntil{kizSettled},
             Feed{},
             WaitUntil{kizLanded},

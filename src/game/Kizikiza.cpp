@@ -205,3 +205,13 @@ void Kizikiza::updateSleep(float dt, const View& view, std::vector<GameEvent>& e
 }
 
 } // namespace alba
+
+namespace alba {
+
+void Kizikiza::placeBody(Vec2 center) {
+    body_.box.x = center.x - body_.box.w * 0.5f;
+    body_.box.y = center.y - body_.box.h * 0.5f;
+    pos_ = prevPos_ = center;
+}
+
+} // namespace alba

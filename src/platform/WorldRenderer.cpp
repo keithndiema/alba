@@ -1,0 +1,743 @@
+#include "platform/WorldRenderer.hpp"
+
+#include "core/Easing.hpp"
+#include "core/Letterbox.hpp"
+#include "core/MathUtil.hpp"
+#include "core/Rng.hpp"
+#include "game/Tuning.hpp"
+#include "platform/Art.hpp"
+#include "platform/Gfx.hpp"
+#include "platform/Ui.hpp"
+
+#include <rlgl.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace alba {
+
+using namespace gfx;
+using tuning::kTile;
+
+namespace {
+// 1.15x: characters read clearly on a 6.7" phone; the camera follows vertically.
+constexpr float kWorldZoom = 1.15f;
+constexpr float kMaxTexture = 4096.0f;
+
+bool soilAt(const Level& l, int c, int r) {
+    if (c < 0 || c >= l.cols) return true;
+    if (r < 0) return true;
+    if (r >= l.rows) return false;
+    return l.at(c, r) == TileType::Soil;
+}
+} // namespace
+
+// -----------------------------------------------------------------------------
+//  Camera
+// -----------------------------------------------------------------------------
+Camera2D WorldRenderer::worldCamera(float pxScale, Vec2 offset) const {
+    Camera2D cam{};
+    // Screen shake: smooth pseudo-random offsets, stronger as "trauma" grows
+    // (the square makes small shakes subtle and big ones dramatic).
+    const float t = shake_ * shake_;
+    const float sx = (hash01(static_cast<int>(time_ * 40.0f), 1) - 0.5f) * 2.0f;
+    const float sy = (hash01(static_cast<int>(time_ * 40.0f), 2) - 0.5f) * 2.0f;
+    cam.target = {std::round((cam_.x + sx * 14.0f * t) * pxScale) / pxScale,
+                  std::round((cam_.y + sy * 10.0f * t) * pxScale) / pxScale};
+    cam.offset = {offset.x + kVirtualWidth * 0.5f * pxScale,
+                  offset.y + kVirtualHeight * 0.5f * pxScale};
+    cam.zoom = kWorldZoom * pxScale;
+    return cam;
+}
+
+Vec2 WorldRenderer::screenToWorld(Vec2 v) const {
+    return {cam_.x + (v.x - kVirtualWidth * 0.5f) / kWorldZoom,
+            cam_.y + (v.y - kVirtualHeight * 0.5f) / kWorldZoom};
+}
+
+Vec2 WorldRenderer::worldToScreen(Vec2 w) const {
+    return {(w.x - cam_.x) * kWorldZoom + kVirtualWidth * 0.5f,
+            (w.y - cam_.y) * kWorldZoom + kVirtualHeight * 0.5f};
+}
+
+void WorldRenderer::addShake(float amount) {
+    shake_ = std::min(1.0f, shake_ + amount);
+}
+
+// -----------------------------------------------------------------------------
+//  Level setup
+// -----------------------------------------------------------------------------
+void WorldRenderer::setLevel(const World& world, float pxScale) {
+    const Level& l = world.level();
+    particles_.clear();
+    shake_ = 0.0f;
+    deathFlash_ = 0.0f;
+    lastFruit_ = 0;
+    squashX_ = squashY_ = 1.0f;
+
+    // Snap the camera to Kato so a restart does not swoop across the level.
+    const float halfW = kVirtualWidth * 0.5f / kWorldZoom;
+    const float halfH = kVirtualHeight * 0.5f / kWorldZoom;
+    const Vec2 k = world.player().body.box.center();
+    cam_.x =
+        l.widthPx() <= halfW * 2 ? l.widthPx() * 0.5f : clampv(k.x, halfW, l.widthPx() - halfW);
+    cam_.y =
+        l.heightPx() <= halfH * 2 ? l.heightPx() * 0.5f : clampv(k.y, halfH, l.heightPx() - halfH);
+
+    // Dangling roots under exposed ceilings, chosen by a stable hash.
+    roots_.clear();
+    gates_.clear();
+    for (int r = 0; r < l.rows; ++r)
+        for (int c = 0; c < l.cols; ++c) {
+            if (l.at(c, r) == TileType::Soil && !soilAt(l, c, r + 1) &&
+                l.at(c, r + 1) == TileType::Empty) {
+                for (int k2 = 0; k2 < 2; ++k2)
+                    if (hash01(c, r, 40 + k2) < 0.38f)
+                        roots_.push_back(
+                            {{(static_cast<float>(c) + 0.2f + 0.6f * hash01(c, r, 50 + k2)) * kTile,
+                              static_cast<float>(r + 1) * kTile - 2.0f},
+                             10.0f + 38.0f * hash01(c, r, 60 + k2),
+                             1.5f + 2.0f * hash01(c, r, 70 + k2),
+                             hash01(c, r, 80 + k2) * kTau});
+            }
+            if (l.at(c, r) == TileType::Gate && l.at(c, r - 1) != TileType::Gate) {
+                int n = 0;
+                while (l.at(c, r + n) == TileType::Gate)
+                    ++n;
+                gates_.push_back({c, r, n});
+            }
+        }
+    prerenderTiles(world, pxScale);
+}
+
+void WorldRenderer::prerenderTiles(const World& world, float pxScale) {
+    const Level& l = world.level();
+    tileScale_ = std::min(pxScale, kMaxTexture / std::max(l.widthPx(), l.heightPx()));
+    const int w = static_cast<int>(std::ceil(l.widthPx() * tileScale_));
+    const int h = static_cast<int>(std::ceil(l.heightPx() * tileScale_));
+    tiles_ = rl::RenderTexture(LoadRenderTexture(w, h));
+    SetTextureFilter(tiles_.get().texture, TEXTURE_FILTER_BILINEAR);
+
+    BeginTextureMode(tiles_.get());
+    ClearBackground(BLANK);
+    Camera2D cam{};
+    cam.zoom = tileScale_;
+    BeginMode2D(cam);
+
+    // Pass 0: a soft dark halo around all solid ground (ambient occlusion).
+    // It makes the platforms stand out from the back wall: depth for free.
+    for (int r = 0; r < l.rows; ++r)
+        for (int c = 0; c < l.cols; ++c) {
+            if (l.at(c, r) != TileType::Soil) continue;
+            for (int k = 3; k >= 1; --k)
+                DrawRectangleRounded(
+                    rr(Level::tileRect(c, r).expanded(5.0f * static_cast<float>(k))), 0.5f, 6,
+                    fade(pal::kNight, 0.13f));
+        }
+    // Pass 1: murram base colour (deeper rows slightly darker).
+    for (int r = 0; r < l.rows; ++r)
+        for (int c = 0; c < l.cols; ++c) {
+            if (l.at(c, r) != TileType::Soil) continue;
+            const float depth = static_cast<float>(r) / static_cast<float>(l.rows);
+            DrawRectangleRec(rr(Level::tileRect(c, r).expanded(0.5f)),
+                             mix(pal::kSoil, pal::kSoilDark, depth * 0.35f));
+        }
+    // Pass 2: soil grain, multiplied (keeps the colour, adds texture).
+    BeginBlendMode(BLEND_MULTIPLIED);
+    for (int r = 0; r < l.rows; ++r)
+        for (int c = 0; c < l.cols; ++c) {
+            if (l.at(c, r) != TileType::Soil) continue;
+            const Rect t = Level::tileRect(c, r);
+            const float sx = std::fmod(t.x, 256.0f);
+            const float sy = std::fmod(t.y, 256.0f);
+            DrawTexturePro(art_.soilNoise(), {sx, sy, kTile, kTile}, rr(t), {0, 0}, 0, WHITE);
+        }
+    EndBlendMode();
+    // Pass 3: nodules, pebbles and organic exposed edges.
+    for (int r = 0; r < l.rows; ++r)
+        for (int c = 0; c < l.cols; ++c) {
+            const TileType tt = l.at(c, r);
+            const Rect t = Level::tileRect(c, r);
+            if (tt == TileType::Soil) {
+                for (int k = 0; k < 3; ++k)
+                    if (hash01(c, r, 10 + k) < 0.45f) {
+                        const Vec2 p{t.x + 6 + 36 * hash01(c, r, 20 + k),
+                                     t.y + 6 + 36 * hash01(c, r, 30 + k)};
+                        const float rad = 1.5f + 3.0f * hash01(c, r, 35 + k);
+                        DrawCircleV(rv(p), rad + 1, fade(pal::kSoilDark, 0.6f));
+                        DrawCircleV(rv(p), rad,
+                                    hash01(c, r, 37 + k) < 0.5f ? rgb(0xB65A35) : rgb(0x5A2414));
+                    }
+                const bool openTop = !soilAt(l, c, r - 1);
+                const bool openBottom = !soilAt(l, c, r + 1) && r + 1 < l.rows;
+                const bool openLeft = !soilAt(l, c - 1, r);
+                const bool openRight = !soilAt(l, c + 1, r);
+                if (openTop) {
+                    // Sunlit crust: a lighter, bumpy rim with loose pebbles on top.
+                    DrawRectangleRec({t.x, t.y, t.w, 9}, pal::kSoilLight);
+                    for (int k = 0; k < 6; ++k) {
+                        const float x = t.x + static_cast<float>(k) * 8.0f + 4.0f;
+                        DrawCircleV({x, t.y + 8.0f}, 4.0f + 2.0f * hash01(c * 7 + k, r, 3),
+                                    pal::kSoilLight);
+                        DrawCircleV({x, t.y + 1.5f}, 2.5f + 2.5f * hash01(c * 7 + k, r, 4),
+                                    mix(pal::kSoilLight, WHITE, 0.12f));
+                    }
+                    DrawRectangleRec({t.x, t.y - 1.0f, t.w, 2.0f}, pal::kInk);
+                    if (hash01(c, r, 90) < 0.5f)
+                        DrawCircleV({t.x + 10 + 28 * hash01(c, r, 91), t.y - 2.5f}, 3.0f,
+                                    rgb(0x8C7A6A));
+                }
+                if (openBottom) {
+                    DrawRectangleRec({t.x, t.bottom() - 10, t.w, 10}, pal::kSoilDark);
+                    for (int k = 0; k < 6; ++k)
+                        DrawCircleV({t.x + static_cast<float>(k) * 8.0f + 4.0f, t.bottom() - 9.0f},
+                                    3.5f + 2.5f * hash01(c * 5 + k, r, 6), pal::kSoilDark);
+                    DrawRectangleRec({t.x, t.bottom() - 1.0f, t.w, 2.0f}, pal::kInk);
+                }
+                if (openLeft) {
+                    DrawRectangleRec({t.x, t.y, 6, t.h}, mix(pal::kSoil, pal::kSoilDark, 0.5f));
+                    DrawRectangleRec({t.x - 1, t.y, 2, t.h}, pal::kInk);
+                }
+                if (openRight) {
+                    DrawRectangleRec({t.right() - 6, t.y, 6, t.h},
+                                     mix(pal::kSoil, pal::kSoilDark, 0.5f));
+                    DrawRectangleRec({t.right() - 1, t.y, 2, t.h}, pal::kInk);
+                }
+            } else if (tt == TileType::Thorns) {
+                // Amaggwa: a twisted thorny branch lying in the pit.
+                const float y0 = t.y + kTile * 0.78f;
+                DrawLineEx({t.x - 2, y0 + 3}, {t.right() + 2, y0 - 2}, 5.0f, pal::kThorn);
+                DrawLineEx({t.x - 2, y0 + 3}, {t.right() + 2, y0 - 2}, 2.0f, rgb(0x5D6B33));
+                for (int k = 0; k < 4; ++k) {
+                    const float x = t.x + 6 + static_cast<float>(k) * 11.0f + 4 * hash01(c, k, 5);
+                    const float len = 12.0f + 10.0f * hash01(c, k, 6);
+                    const float lean = (hash01(c, k, 7) - 0.5f) * 10.0f;
+                    const Vector2 a{x - 4, y0};
+                    const Vector2 b{x + 4, y0};
+                    const Vector2 tip{x + lean, y0 - len};
+                    DrawTriangle(a, b, tip, pal::kThorn);
+                    DrawTriangle({tip.x - 1.6f + (a.x + b.x) * 0, tip.y + 5},
+                                 {tip.x + 1.6f, tip.y + 5}, tip, rgb(0xEDE3C8));
+                }
+                DrawRectangleRec({t.x, t.y + kTile * 0.85f, t.w, kTile * 0.15f}, rgb(0x3A1A10));
+            }
+        }
+    EndMode2D();
+    EndTextureMode();
+}
+
+// -----------------------------------------------------------------------------
+//  Events -> presentation
+// -----------------------------------------------------------------------------
+void WorldRenderer::onEvents(const World& world) {
+    for (const auto& e : world.events()) {
+        switch (e.type) {
+        case EventType::Jump:
+            squashX_ = 0.72f;
+            squashY_ = 1.32f;
+            particles_.dust(e.pos, 6, 0.8f);
+            break;
+        case EventType::Land: {
+            const float k = clampv(e.strength / 900.0f, 0.2f, 1.0f);
+            squashX_ = 1.0f + 0.4f * k;
+            squashY_ = 1.0f - 0.35f * k;
+            particles_.dust(e.pos, static_cast<int>(4 + 10 * k), 0.6f + k);
+            if (e.strength > tuning::kHardLandingSpeed) addShake(0.35f * k);
+            break;
+        }
+        case EventType::Footstep:
+            particles_.dust(e.pos, 1, 0.4f);
+            break;
+        case EventType::Paint: {
+            const auto& b = world.blocks().back();
+            const auto& p = pal::kKitenge[b.palette % 5];
+            particles_.paintSplash(b.rect.center(), b.rect.w, b.rect.h, p[0], p[1]);
+            break;
+        }
+        case EventType::Chomp: {
+            particles_.crumbs(e.pos, pal::kKitenge[0][0], pal::kKitenge[1][1], 4);
+            for (const auto& b : world.blocks())
+                if (b.beingEaten) {
+                    const auto& p = pal::kKitenge[b.palette % 5];
+                    particles_.crumbs(e.pos, p[0], p[1], 3);
+                }
+            break;
+        }
+        case EventType::BlockEaten:
+            particles_.smoke(e.pos, 1.5f);
+            break;
+        case EventType::FruitCollected:
+            particles_.sparkle(e.pos, pal::kFfene, 14);
+            break;
+        case EventType::Fed:
+            particles_.sparkle(e.pos, pal::kFfene, 10);
+            particles_.zed(e.pos + Vec2{10, -20});
+            break;
+        case EventType::Woke:
+            particles_.smoke(e.pos, 2.0f);
+            break;
+        case EventType::Shrunk:
+            particles_.hearts(e.pos + Vec2{0, -40}, 6);
+            if (world.kizikiza()) particles_.sparkle(world.kizikiza()->center(), rgb(0xE9E2FF), 16);
+            break;
+        case EventType::Hug:
+            particles_.hearts(e.pos + Vec2{-20, -40}, 14);
+            break;
+        case EventType::Death:
+            addShake(0.8f);
+            deathFlash_ = 1.0f;
+            particles_.crumbs(e.pos, pal::kKatoSkin, pal::kKatoShade, 18);
+            break;
+        case EventType::PlatePressed:
+            particles_.dust(e.pos + Vec2{0, 20}, 5, 0.5f);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+void WorldRenderer::update(const World& world, float dt) {
+    time_ += dt;
+    particles_.update(dt);
+    shake_ = std::max(0.0f, shake_ - dt * 1.6f);
+    deathFlash_ = std::max(0.0f, deathFlash_ - dt * 2.0f);
+
+    // Squash & stretch springs back to 1 with a little wobble (a damped spring).
+    const float k = 220.0f;
+    const float damping = 16.0f;
+    const float accel = -k * (squashX_ - 1.0f) - damping * squashVel_;
+    squashVel_ += accel * dt;
+    squashX_ += squashVel_ * dt;
+    squashY_ = 1.0f / std::max(0.5f, squashX_); // keep the "volume" constant
+
+    const Player& p = world.player();
+    const float speed = std::fabs(p.body.vel.x);
+    runAmount_ = approach(
+        runAmount_, p.body.onGround ? clampv(speed / tuning::kRunSpeed, 0.0f, 1.0f) : 0.0f, dt * 6);
+    runPhase_ += speed * dt * 0.055f;
+
+    blinkTimer_ -= dt;
+    if (blinkTimer_ <= 0.0f) {
+        blink_ = 1.0f;
+        blinkTimer_ = 2.0f + 3.0f * particles_.rng().next01();
+    }
+    blink_ = std::max(0.0f, blink_ - dt * 7.0f);
+
+    // Camera: follow Kato with look-ahead in the direction he is moving.
+    const Level& l = world.level();
+    const float halfW = kVirtualWidth * 0.5f / kWorldZoom;
+    const float halfH = kVirtualHeight * 0.5f / kWorldZoom;
+    const Vec2 kc = p.body.box.center();
+    const float look =
+        static_cast<float>(p.facing) * 90.0f + clampv(p.body.vel.x * 0.25f, -80.0f, 80.0f);
+    Vec2 target{kc.x + look, kc.y - 40.0f};
+    target.x = l.widthPx() <= halfW * 2 ? l.widthPx() * 0.5f
+                                        : clampv(target.x, halfW, l.widthPx() - halfW);
+    target.y = l.heightPx() <= halfH * 2 ? l.heightPx() * 0.5f
+                                         : clampv(target.y, halfH, l.heightPx() - halfH);
+    cam_.x = damp(cam_.x, target.x, 3.5f, dt);
+    cam_.y = damp(cam_.y, target.y, 3.0f, dt);
+
+    // Ambient life: Kizikiza's smoke and sleepy z's, dust motes in the air.
+    if (const auto& kz = world.kizikiza()) {
+        smokeTimer_ -= dt;
+        if (smokeTimer_ <= 0.0f) {
+            smokeTimer_ = kz->asleep() ? 0.35f : 0.09f;
+            particles_.smoke(kz->center(), kz->scale());
+        }
+        if (kz->asleep()) {
+            zedTimer_ -= dt;
+            if (zedTimer_ <= 0.0f) {
+                zedTimer_ = 0.8f;
+                particles_.zed(kz->center() + Vec2{18, -26});
+            }
+        }
+    }
+    moteTimer_ -= dt;
+    if (moteTimer_ <= 0.0f) {
+        moteTimer_ = 0.25f;
+        particles_.motes(cam_, 620.0f);
+    }
+    if (p.fruit > lastFruit_) lastFruit_ = p.fruit;
+}
+
+// -----------------------------------------------------------------------------
+//  Drawing
+// -----------------------------------------------------------------------------
+void WorldRenderer::drawBackground(const Letterbox& lb) const {
+    Camera2D ui{};
+    ui.offset = {lb.offset.x, lb.offset.y};
+    ui.zoom = lb.scale;
+    BeginMode2D(ui);
+    DrawRectangleGradientV(0, 0, static_cast<int>(kVirtualWidth), static_cast<int>(kVirtualHeight),
+                           rgb(0x5A2618), rgb(0x2A100A));
+    // Parallax: the far wall scrolls at 25% of the camera, roots at 55%.
+    const auto layer = [&](const Texture2D& tex, float factor, float yOff, Color tint) {
+        const float w = static_cast<float>(tex.width);
+        float x = -std::fmod(cam_.x * factor, w);
+        if (x > 0) x -= w;
+        const float y = yOff - (cam_.y - 360.0f) * factor;
+        for (; x < kVirtualWidth; x += w)
+            DrawTexturePro(tex, {0, 0, w, static_cast<float>(tex.height)},
+                           {x, y, w, static_cast<float>(tex.height)}, {0, 0}, 0, tint);
+    };
+    layer(art_.farWall(), 0.25f, 0.0f, WHITE);
+    layer(art_.midLayer(), 0.55f, 0.0f, fade(WHITE, 0.85f));
+    EndMode2D();
+}
+
+void WorldRenderer::drawTileLayer(const World& world) const {
+    const Level& l = world.level();
+    const Texture2D& t = tiles_.get().texture;
+    // Render textures are stored upside-down in OpenGL: flip with a negative height.
+    DrawTexturePro(t, {0, 0, static_cast<float>(t.width), -static_cast<float>(t.height)},
+                   {0, 0, l.widthPx(), l.heightPx()}, {0, 0}, 0, WHITE);
+}
+
+void WorldRenderer::drawGatesAndPlates(const World& world) const {
+    const Level& l = world.level();
+    const float open = ease::inOutSine(world.gateOpen());
+    for (const auto& g : gates_) {
+        const float fullH = static_cast<float>(g.rows) * kTile;
+        const float h = fullH * (1.0f - open);
+        const Rect r{static_cast<float>(g.col) * kTile + 6, static_cast<float>(g.topRow) * kTile,
+                     kTile - 12, h};
+        if (h < 1.0f) continue;
+        DrawRectangleRec(rr(r.expanded(2)), pal::kInk);
+        for (int k = 0; k < 3; ++k) { // three wooden poles
+            const float x = r.x + static_cast<float>(k) * (r.w / 3.0f);
+            DrawRectangleRec({x + 1, r.y, r.w / 3.0f - 2, r.h},
+                             k % 2 ? rgb(0x8A5A2B) : rgb(0x9C6B35));
+            DrawRectangleRec({x + 3, r.y, 2, r.h}, fade(WHITE, 0.15f));
+        }
+        for (float y = r.y + 14; y < r.bottom() - 6; y += 40) // rope lashings
+            DrawRectangleRec({r.x - 2, y, r.w + 4, 5}, rgb(0xC9A15A));
+        // The bottom tip of the gate: sharpened stakes.
+        for (int k = 0; k < 3; ++k) {
+            const float x = r.x + static_cast<float>(k) * (r.w / 3.0f);
+            DrawTriangle({x + 1, r.bottom()}, {x + r.w / 6.0f, r.bottom() + 8},
+                         {x + r.w / 3.0f - 1, r.bottom()}, rgb(0x7A4A24));
+        }
+    }
+    for (int r = 0; r < l.rows; ++r)
+        for (int c = 0; c < l.cols; ++c) {
+            if (l.at(c, r) != TileType::Plate) continue;
+            const Rect t = Level::tileRect(c, r);
+            const float press = world.platePressed() ? 5.0f : 0.0f;
+            DrawRectangleRounded({t.x + 2, t.bottom() - 12, t.w - 4, 12}, 0.4f, 4, pal::kInk);
+            DrawRectangleRounded({t.x + 5, t.bottom() - 16 + press, t.w - 10, 10}, 0.4f, 4,
+                                 rgb(0xB87333));
+            DrawRectangleRec({t.x + 8, t.bottom() - 15 + press, t.w - 16, 2}, fade(WHITE, 0.4f));
+            DrawCircleV({t.center().x, t.bottom() - 11 + press}, 3.0f,
+                        world.platePressed() ? pal::kGood : rgb(0x5A3A22));
+        }
+}
+
+void WorldRenderer::drawPlatforms(const World& world, float alpha) const {
+    for (const auto& p : world.platforms()) {
+        const Rect r = lerp(p.prevRect, p.rect, alpha);
+        DrawRectangleRounded(rr(r.expanded(2)), 0.4f, 6, pal::kInk);
+        DrawRectangleRounded(rr(r), 0.4f, 6, rgb(0x9C6B35));
+        DrawRectangleRec({r.x + 4, r.y + 3, r.w - 8, 4}, fade(WHITE, 0.25f));
+        for (float x = r.x + 20; x < r.right() - 10; x += 34) // plank seams
+            DrawRectangleRec({x, r.y + 2, 2, r.h - 4}, fade(pal::kInk, 0.4f));
+        const auto& k = pal::kKitenge[1];
+        DrawRectangleRec({r.x + 6, r.bottom() - 6, r.w - 12, 4}, k[0]);
+        for (float x = r.x + 8; x < r.right() - 8; x += 10)
+            DrawCircleV({x, r.bottom() - 4}, 1.5f, k[1]);
+        // Ropes holding the ledge up into the darkness.
+        DrawLineEx({r.x + 12, r.y}, {r.x + 12, r.y - 600}, 2.0f, fade(rgb(0xC9A15A), 0.6f));
+        DrawLineEx({r.right() - 12, r.y}, {r.right() - 12, r.y - 600}, 2.0f,
+                   fade(rgb(0xC9A15A), 0.6f));
+    }
+}
+
+void WorldRenderer::drawBlocks(const World& world) const {
+    const auto& kz = world.kizikiza();
+    for (const auto& b : world.blocks()) {
+        Rect s = b.solidRect();
+        // Pop in with a little overshoot when freshly painted.
+        const float pop = ease::outBack(clampv(b.age / 0.25f, 0.0f, 1.0f));
+        const Vec2 c = s.center();
+        s = {c.x - s.w * 0.5f * pop, c.y - s.h * 0.5f * pop, s.w * pop, s.h * pop};
+        if (b.beingEaten) s.x += std::sin(time_ * 45.0f) * 1.5f; // trembling while eaten
+
+        const bool hunted = kz && kz->targetBlockId() == b.id && kz->state() == KizState::Hunt;
+        const Color outline =
+            hunted ? mix(pal::kInk, rgb(0xFF5A3D), 0.5f + 0.5f * std::sin(time_ * 18)) : pal::kInk;
+        DrawRectangleRounded(rr(s.expanded(3)), 0.12f, 4, outline);
+        DrawTexturePro(art_.kitenge(b.pattern, b.palette), {s.x, s.y, s.w, s.h}, rr(s), {0, 0}, 0,
+                       WHITE);
+        DrawRectangleRec({s.x, s.y, s.w, std::min(5.0f, s.h * 0.2f)},
+                         fade(WHITE, 0.28f));                                      // top light
+        DrawRectangleRec({s.x, s.bottom() - 4, s.w, 4}, fade(pal::kNight, 0.25f)); // bottom shade
+
+        if (b.eaten > 0.0f && s.w > 2.0f) { // ragged bite marks along the eaten edge
+            const float ex = b.eatFromLeft ? s.left() : s.right();
+            for (float y = s.y; y < s.bottom(); y += 9.0f)
+                DrawCircleV({ex, y + 4.5f}, 5.0f + 2.0f * hash01(static_cast<int>(y), b.id),
+                            fade(pal::kNight, 0.85f));
+        }
+        // Fresh paint shows how long until Kizikiza notices it.
+        if (b.age < tuning::kKizHuntDelay && kz && !kz->asleep() && !kz->shrunk()) {
+            const float f = 1.0f - b.age / tuning::kKizHuntDelay;
+            DrawRing({s.right() - 9, s.y + 9}, 4.0f, 7.0f, -90, -90 + 360 * f, 16,
+                     fade(WHITE, 0.85f));
+        }
+    }
+}
+
+void WorldRenderer::drawCharacters(const World& world, float alpha) const {
+    const Player& p = world.player();
+    const Rect kbox = lerp(p.prevBox, p.body.box, alpha);
+    const Vec2 kfoot = kbox.bottomCenter();
+    const bool won = world.status() == WorldStatus::Won;
+    const float hugT = won ? clampv(world.statusTime() / 0.4f, 0.0f, 1.0f) : 0.0f;
+
+    // Friends (goal + helpers) face Kato and wave when he is near.
+    const auto drawPal = [&](Vec2 foot, Friend who, const char* name, float hugAmount) {
+        CritterPose pose;
+        pose.facing = kfoot.x < foot.x ? -1.0f : 1.0f;
+        const float near = clampv(1.0f - std::fabs(kfoot.x - foot.x) / (4 * kTile), 0.0f, 1.0f);
+        pose.hug = std::max(hugAmount, near * (0.35f + 0.25f * std::sin(time_ * 6.0f)));
+        pose.squashY = 1.0f + 0.03f * std::sin(time_ * 2.0f);
+        pose.squashX = 1.0f / pose.squashY;
+        pose.blink = std::fmod(time_ + foot.x * 0.01f, 3.7f) < 0.12f ? 1.0f : 0.0f;
+        DrawCircleV({foot.x, foot.y - 2}, 1, BLANK);
+        ellipse({foot.x, foot.y - 1}, 26, 5, fade(pal::kNight, 0.3f)); // contact shadow
+        Art::drawFriend(foot, who, pose, time_);
+        // Name tag
+        const Vec2 m = ui_.measure(name, 18);
+        const Rect tag{foot.x - m.x * 0.5f - 10, foot.y - 86, m.x + 20, 28};
+        DrawRectangleRounded(rr(tag), 1.0f, 8, fade(pal::kCream, 0.9f));
+        ui_.text(name, {foot.x, tag.y + 5}, 18, pal::kInk, Align::Center);
+    };
+    const Level& l = world.level();
+    for (const auto& h : world.helpers())
+        drawPal(h.foot, friendFromName(h.name.c_str()), h.name.c_str(),
+                h.hugTime > 0 ? 1.0f : 0.0f);
+    drawPal(l.friendFoot, friendFromName(l.friendName.c_str()), l.friendName.c_str(), hugT);
+
+    // Fruit
+    for (const auto& f : world.fruits())
+        if (!f.collected) Art::drawFfene(f.pos, time_ + f.pos.x * 0.01f);
+
+    // Kizikiza and its tether
+    if (const auto& kz = world.kizikiza()) {
+        const Vec2 kc = lerp(kz->prevCenter(), kz->center(), alpha);
+        if (!kz->asleep())
+            Art::drawTether(
+                {kbox.center().x - static_cast<float>(p.facing) * 10.0f, kbox.center().y - 4}, kc,
+                time_, kz->shrunk() ? 0.5f : 1.0f);
+        KizPose kp;
+        kp.scale = kz->scale();
+        kp.mood = static_cast<int>(kz->state());
+        kp.lookX = clampv((kbox.center().x - kc.x) / 80.0f, -1.0f, 1.0f);
+        kp.chew = std::fabs(std::sin(time_ * 14.0f));
+        kp.sleepFraction = kz->sleepFractionLeft();
+        if (kz->asleep()) ellipse({kc.x, kz->body().box.bottom()}, 34, 5, fade(pal::kNight, 0.35f));
+        Art::drawKizikiza(kc, kp, time_);
+    }
+
+    // Kato
+    if (world.status() == WorldStatus::Dead && world.statusTime() > 0.15f)
+        return; // burst into crumbs
+    CritterPose pose;
+    pose.facing = won ? (l.friendFoot.x >= kfoot.x ? 1.0f : -1.0f) : static_cast<float>(p.facing);
+    pose.runAmount = runAmount_;
+    pose.runPhase = runPhase_;
+    pose.airborne = !p.body.onGround;
+    pose.blink = blink_;
+    pose.hug = hugT;
+    pose.lean = clampv(p.body.vel.x / tuning::kRunSpeed, -1.0f, 1.0f) * 0.07f *
+                (p.body.onGround ? 1.0f : 0.4f);
+    float sx = squashX_;
+    float sy = squashY_;
+    if (!p.body.onGround) { // stretch with vertical speed while flying
+        const float st = clampv(std::fabs(p.body.vel.y) / 1200.0f, 0.0f, 0.18f);
+        sx *= 1.0f - st;
+        sy *= 1.0f + st;
+    }
+    pose.squashX = sx;
+    pose.squashY = sy;
+    if (l.ink > 0.0f) {
+        const int nextPalette = static_cast<int>(world.blocks().size() + 1) * 7 % 5;
+        pose.brush = pal::kKitenge[nextPalette][0];
+    }
+    ellipse({kfoot.x, kfoot.y - 1}, 20 * sx, 4.5f,
+            fade(pal::kNight, p.body.onGround ? 0.3f : 0.12f));
+    Art::drawKato(kfoot, pose, time_);
+}
+
+void WorldRenderer::drawRoots() const {
+    for (const auto& r : roots_) {
+        Vec2 prev = r.top;
+        constexpr int kSegs = 6;
+        for (int i = 1; i <= kSegs; ++i) {
+            const float t = static_cast<float>(i) / kSegs;
+            const float sway = std::sin(time_ * 1.3f + r.phase + t * 2.0f) * 4.0f * t * t;
+            const Vec2 p{r.top.x + sway, r.top.y + r.length * t};
+            DrawLineEx(rv(prev), rv(p), r.thick * (1.0f - t * 0.7f), rgb(0x3A1A0E));
+            prev = p;
+        }
+    }
+}
+
+void WorldRenderer::prepare(const World& world, float alpha, const Letterbox& lb) {
+    drawLightMap(world, alpha, lb);
+}
+
+void WorldRenderer::drawLightMap(const World& world, float alpha, const Letterbox& lb) {
+    const float pxScale = lb.scale;
+    const Level& l = world.level();
+    if (l.darkFromCol < 0) return;
+    // Low-resolution light map (half size): lighting is soft, so nobody can
+    // tell, and it costs a quarter of the pixels, which matters on phones.
+    const int w = static_cast<int>(kVirtualWidth * pxScale * 0.5f);
+    const int h = static_cast<int>(kVirtualHeight * pxScale * 0.5f);
+    if (!lightMap_ || lightMap_.get().texture.width != w || lightMap_.get().texture.height != h) {
+        lightMap_ = rl::RenderTexture(LoadRenderTexture(w, h));
+        SetTextureFilter(lightMap_.get().texture, TEXTURE_FILTER_BILINEAR);
+    }
+    Camera2D cam = worldCamera(pxScale * 0.5f, {0, 0});
+
+    BeginTextureMode(lightMap_.get());
+    ClearBackground(WHITE);
+    BeginMode2D(cam);
+    const float x0 = static_cast<float>(l.darkFromCol) * kTile;
+    const Color dark = rgb(0x120A16);
+    DrawRectangleGradientH(static_cast<int>(x0 - 3 * kTile), -200, static_cast<int>(3 * kTile),
+                           static_cast<int>(l.heightPx() + 400), WHITE, dark);
+    DrawRectangle(static_cast<int>(x0), -200, static_cast<int>(l.widthPx() - x0 + 400),
+                  static_cast<int>(l.heightPx() + 400), dark);
+
+    BeginBlendMode(BLEND_ADDITIVE);
+    const Texture2D& lt = art_.light();
+    const auto light = [&](Vec2 c, float radius, Color col) {
+        DrawTexturePro(lt, {0, 0, static_cast<float>(lt.width), static_cast<float>(lt.height)},
+                       {c.x - radius, c.y - radius, radius * 2, radius * 2}, {0, 0}, 0, col);
+    };
+    const Rect kbox = lerp(world.player().prevBox, world.player().body.box, alpha);
+    light(kbox.center(), 170.0f, rgb(0xB89070));
+    // Kato's paint glows: each block lights its surroundings in its own colours.
+    for (const auto& b : world.blocks()) {
+        const Rect s = b.solidRect();
+        const auto& k = pal::kKitenge[b.palette % 5];
+        const float rad = std::max(s.w, s.h) * 0.6f + 110.0f;
+        light(s.center(), rad, mix(k[0], WHITE, 0.35f));
+        if (s.w > 150.0f) { // long bridges glow along their length
+            light({s.x + s.w * 0.2f, s.center().y}, 120.0f, mix(k[1], WHITE, 0.3f));
+            light({s.x + s.w * 0.8f, s.center().y}, 120.0f, mix(k[1], WHITE, 0.3f));
+        }
+    }
+    for (const auto& f : world.fruits())
+        if (!f.collected) light(f.pos, 70.0f, fade(pal::kFfene, 0.8f));
+    light(l.friendFoot + Vec2{0, -30}, 150.0f, rgb(0xFFB070)); // the friend's warm welcome
+    if (const auto& kz = world.kizikiza()) light(kz->center(), 50.0f, rgb(0x403060));
+    EndBlendMode();
+    EndMode2D();
+    EndTextureMode();
+}
+
+void WorldRenderer::draw(const World& world, float alpha, const Letterbox& lb,
+                         const std::optional<PaintPreview>& preview, bool paintMode) {
+    rlDisableBackfaceCulling();
+    drawBackground(lb);
+
+    const Camera2D cam = worldCamera(lb.scale, lb.offset);
+    BeginMode2D(cam);
+    drawTileLayer(world);
+    drawGatesAndPlates(world);
+    drawPlatforms(world, alpha);
+    drawBlocks(world);
+    drawCharacters(world, alpha);
+    particles_.draw(&ui_);
+    drawRoots();
+
+    if (paintMode) { // brush reach: a soft dashed circle around Kato
+        const Vec2 kc = lerp(world.player().prevBox, world.player().body.box, alpha).center();
+        for (int i = 0; i < 48; i += 2)
+            DrawRing(rv(kc), tuning::kPaintReach - 1.5f, tuning::kPaintReach + 1.5f,
+                     static_cast<float>(i) * 7.5f, static_cast<float>(i) * 7.5f + 5.0f, 2,
+                     fade(pal::kCream, 0.35f));
+    }
+    if (preview) {
+        const Rect r = preview->rect;
+        const Color c = preview->valid ? pal::kGood : pal::kBad;
+        DrawRectangleRec(rr(r), fade(c, 0.25f));
+        // Marching-ants dashed outline
+        const float dash = 10.0f;
+        const float off = std::fmod(time_ * 40.0f, dash * 2);
+        for (float x = r.x - off; x < r.right(); x += dash * 2) {
+            const float a = std::max(x, r.x);
+            const float b = std::min(x + dash, r.right());
+            if (b > a) {
+                DrawRectangleRec({a, r.y - 1.5f, b - a, 3}, c);
+                DrawRectangleRec({a, r.bottom() - 1.5f, b - a, 3}, c);
+            }
+        }
+        for (float y = r.y - off; y < r.bottom(); y += dash * 2) {
+            const float a = std::max(y, r.y);
+            const float b = std::min(y + dash, r.bottom());
+            if (b > a) {
+                DrawRectangleRec({r.x - 1.5f, a, 3, b - a}, c);
+                DrawRectangleRec({r.right() - 1.5f, a, 3, b - a}, c);
+            }
+        }
+    }
+    EndMode2D();
+
+    // The light map (rendered earlier in prepare()) is composited with MULTIPLY:
+    // white = unchanged, dark = darkened.
+    if (world.level().darkFromCol >= 0 && lightMap_) {
+        const Texture2D& t = lightMap_.get().texture;
+        BeginBlendMode(BLEND_MULTIPLIED);
+        DrawTexturePro(t, {0, 0, static_cast<float>(t.width), -static_cast<float>(t.height)},
+                       rr(lb.destination), {0, 0}, 0, WHITE);
+        EndBlendMode();
+        // Bloom-ish glow on painted blocks inside the dark (additive, cheap).
+        BeginMode2D(cam);
+        BeginBlendMode(BLEND_ADDITIVE);
+        for (const auto& b : world.blocks()) {
+            const Rect s = b.solidRect();
+            if (s.right() < static_cast<float>(world.level().darkFromCol) * kTile) continue;
+            const auto& k = pal::kKitenge[b.palette % 5];
+            DrawRectangleRounded(rr(s.expanded(4)), 0.3f, 4,
+                                 fade(k[1], 0.18f + 0.06f * std::sin(time_ * 3)));
+        }
+        EndBlendMode();
+        EndMode2D();
+    }
+
+    // Foreground: dark root tendrils hanging close to the "camera" (parallax
+    // 1.3x), then the vignette, then a red flash when Kato is hurt.
+    Camera2D ui{};
+    ui.offset = {lb.offset.x, lb.offset.y};
+    ui.zoom = lb.scale;
+    BeginMode2D(ui);
+    const float fx = -cam_.x * 1.3f;
+    constexpr float kSpan = 9 * 431.0f;
+    for (int i = 0; i < 9; ++i) {
+        float x = std::fmod(fx + static_cast<float>(i) * 431.0f, kSpan);
+        if (x < -100) x += kSpan;
+        if (x > kVirtualWidth + 100) continue;
+        const float len = 60.0f + 110.0f * hash01(i, 3);
+        Vec2 prev{x, -10};
+        for (int k = 1; k <= 8; ++k) {
+            const float t = static_cast<float>(k) / 8.0f;
+            const Vec2 p{x + std::sin(time_ * 0.9f + static_cast<float>(i) + t * 3.0f) * 6.0f * t,
+                         -10 + len * t};
+            DrawLineEx(rv(prev), rv(p), 9.0f * (1.0f - t * 0.8f), fade(rgb(0x120806), 0.9f));
+            prev = p;
+        }
+    }
+    const Texture2D& v = art_.vignette();
+    DrawTexturePro(v, {0, 0, static_cast<float>(v.width), static_cast<float>(v.height)},
+                   {0, 0, kVirtualWidth, kVirtualHeight}, {0, 0}, 0, WHITE);
+    if (deathFlash_ > 0.0f)
+        DrawRectangle(0, 0, 1280, 720, fade(rgb(0xC0392B), deathFlash_ * 0.35f));
+    EndMode2D();
+}
+
+} // namespace alba

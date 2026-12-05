@@ -173,6 +173,21 @@ void World::tryFeed() {
     }
     if (kiz_->feed()) {
         --player_.fruit;
+        // Awake, Kizikiza is a shadow and may drift through walls. Asleep it is
+        // solid, so if it fell asleep inside the ground, slide it towards Kato
+        // (who is always standing in open space) until it fits.
+        Rect box = *kiz_->solidBox();
+        const float dir = player_.body.box.center().x < box.center().x ? -1.0f : 1.0f;
+        const auto blocked = [this](const Rect& r) {
+            gatherSolids(r, scratchSolids_, false);
+            for (const Solid& s : scratchSolids_)
+                if (s.kind == SolidKind::Tile || s.kind == SolidKind::Gate)
+                    if (s.rect.overlaps(r)) return true;
+            return false;
+        };
+        for (int i = 0; i < 64 && blocked(box); ++i)
+            box.x += dir * 4.0f;
+        kiz_->placeBody(box.center());
         events_.push_back({EventType::Fed, kiz_->center(), 0.0f});
     }
 }

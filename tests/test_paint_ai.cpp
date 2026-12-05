@@ -311,3 +311,34 @@ TEST_CASE("Pressure plate: Kato holds the gate open; it closes when he leaves") 
     stepN(w, 30);
     CHECK(w.gateOpen() == doctest::Approx(0.0f));
 }
+
+TEST_CASE("Kizikiza falling asleep inside a wall is pushed out towards Kato") {
+    World w(test::level(R"(name: Wall
+---
+          
+          
+ K        
+     ##   
+ PJ  ##  F
+##########
+)"));
+    // Collect the fruit, walk up to the wall, then turn LEFT so Kizikiza floats
+    // over the wall on Kato's right.
+    InputFrame right;
+    right.moveX = 1;
+    stepN(w, 50, right);
+    InputFrame left;
+    left.moveX = -0.1f;
+    w.step(left);
+    stepN(w, 90);
+    REQUIRE(w.player().fruit == 1);
+    InputFrame feed;
+    feed.feedPressed = true;
+    w.step(feed);
+    REQUIRE(w.kizikiza()->asleep());
+    const Rect wall{5 * 48, 3 * 48, 96, 96};
+    CHECK_FALSE(w.kizikiza()->solidBox()->overlaps(wall));
+    stepN(w, 60);
+    CHECK(w.kizikiza()->body().onGround);
+    CHECK(w.kizikiza()->solidBox()->bottom() == doctest::Approx(5 * 48));
+}

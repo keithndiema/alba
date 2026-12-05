@@ -1,0 +1,278 @@
+#include "app/App.hpp"
+
+#include "core/Easing.hpp"
+#include "core/MathUtil.hpp"
+#include "platform/Audio.hpp"
+#include "platform/Files.hpp"
+#include "platform/Gfx.hpp"
+#include "platform/Haptics.hpp"
+
+#include <raylib.h>
+#include <rlgl.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <type_traits>
+
+namespace alba {
+
+using namespace gfx;
+
+// ---- AppContext helpers ---------------------------------------------------------
+void AppContext::persist() {
+    if (options.capturing()) return; // screenshots must never touch the real save
+    if (!files::writeSave(save.serialize()))
+        TraceLog(LOG_WARNING, "ALBA: could not write save file");
+}
+
+void AppContext::applySettings() {
+    audio.setSoundEnabled(save.sound);
+    audio.setMusicEnabled(save.music);
+    audio.setSfxVolume(save.sfxVolume);
+    audio.setMusicVolume(save.musicVolume);
+}
+
+void AppContext::haptic(int ms) const {
+    if (save.haptics) haptics::pulse(ms);
+}
+
+bool AppContext::touchUi() const {
+#if defined(PLATFORM_ANDROID)
+    const bool touchDevice = true;
+#else
+    const bool touchDevice = input.touchSeen();
+#endif
+    return options.mobilePreview || (save.touchControls && touchDevice);
+}
+
+// ---- App -------------------------------------------------------------------------
+App::App(Options options) : options_(std::move(options)) {
+    unsigned int flags = FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT;
+#if !defined(PLATFORM_ANDROID) && !defined(__EMSCRIPTEN__)
+    flags |= FLAG_WINDOW_RESIZABLE;
+    if (options_.capturing()) flags |= FLAG_WINDOW_HIDDEN;
+#endif
+    SetConfigFlags(flags);
+    if (options_.capturing()) SetTraceLogLevel(LOG_WARNING);
+    window_ = std::make_unique<rl::Window>(options_.width, options_.height, "Alba");
+    SetExitKey(KEY_NULL); // ESC / Android BACK must pause, never quit
+    SetTargetFPS(60);
+    if (options_.fullscreen) ToggleFullscreen();
+    rlDisableBackfaceCulling(); // characters are flipped with negative scale
+
+    files::init();
+    haptics::init();
+    audio_ = std::make_unique<Audio>();
+    ui_.load();
+    art_.build();
+    levels_.load();
+    if (!options_.capturing())
+        if (const auto text = files::readSave()) save_ = SaveData::parse(*text);
+
+    ctx_ = std::make_unique<AppContext>(
+        AppContext{input_, *audio_, ui_, art_, save_, levels_, options_, {}, 0.0f, {}, 0, {}});
+    ctx_->applySettings();
+    if (options_.capturing()) {
+        // Supersampled capture: render at 2x and scale down = smooth edges.
+        captureTarget_ = rl::RenderTexture(LoadRenderTexture(2560, 1440));
+        SetTextureFilter(captureTarget_.get().texture, TEXTURE_FILTER_BILINEAR);
+    }
+}
+
+App::~App() {
+    stack_.clear(); // screens first (they reference art/audio/ui)
+    haptics::shutdown();
+}
+
+void App::openFirstScreens() {
+    const auto& o = options_;
+    const int level = o.level ? *o.level - 1 : 0;
+    const std::string screen = o.screen.value_or(o.level ? "play" : "splash");
+    const auto open = [&](ScreenId id, int arg = 0) {
+        stack_.push_back(makeScreen(id, arg, *ctx_));
+    };
+    if (screen == "title")
+        open(ScreenId::Title);
+    else if (screen == "levels")
+        open(ScreenId::LevelSelect);
+    else if (screen == "credits")
+        open(ScreenId::Credits);
+    else if (screen == "about")
+        open(ScreenId::About);
+    else if (screen == "settings") {
+        open(ScreenId::Title);
+        open(ScreenId::Settings);
+    } else if (screen == "play" || screen == "pause" || screen == "complete") {
+        open(ScreenId::Play, level);
+        if (screen == "pause") open(ScreenId::Pause);
+        if (screen == "complete") {
+            ctx_->lastResult = {level, 3, 11.4f, 0, true};
+            open(ScreenId::LevelComplete, level);
+        }
+    } else
+        open(ScreenId::Splash);
+}
+
+int App::run() {
+    if (!window_->ready()) return 1;
+    openFirstScreens();
+    int frame = 0;
+    double fpsTime = 0.0;
+    float worstFrame = 0.0f;
+    while (!quit_ && !WindowShouldClose()) {
+        // In capture mode time is FAKE and exact: 1/60 s per frame, so the same
+        // command line always produces the same screenshot.
+        const float dt = options_.capturing() ? 1.0f / 60.0f : GetFrameTime();
+        ctx_->view = options_.capturing()
+                         ? Letterbox::compute(2560, 1440)
+                         : Letterbox::compute(static_cast<float>(GetScreenWidth()),
+                                              static_cast<float>(GetScreenHeight()));
+        input_.poll(ctx_->view);
+
+        const int steps = options_.capturing() ? 1 : timestep_.advance(dt);
+        for (int i = 0; i < steps; ++i) {
+            updateScreens(timestep_.stepSeconds());
+            input_.consumeEdges();
+            applyCommands();
+            if (quit_) break;
+        }
+        audio_->update(dt);
+        render(options_.capturing() ? 0.0f : timestep_.alpha());
+        ++frame;
+        if (frame > 30) { // ignore start-up frames (sound synthesis)
+            fpsTime += static_cast<double>(dt);
+            worstFrame = std::max(worstFrame, dt);
+        }
+        if (options_.showFps && options_.frames > 0 && frame >= options_.frames) break;
+        if (options_.capturing() && frame >= options_.frames) {
+            const bool ok = saveCapture();
+            return ok ? 0 : 2;
+        }
+    }
+    if (options_.showFps && frame > 30)
+        std::printf("frames=%d  average=%.1f FPS  worst frame=%.1f ms\n", frame - 30,
+                    static_cast<double>(frame - 30) / fpsTime,
+                    static_cast<double>(worstFrame) * 1000.0);
+    ctx_->persist();
+    return 0;
+}
+
+void App::updateScreens(float dt) {
+    ctx_->time += dt;
+    // Transition timing
+    if (phase_ == Phase::Closing) {
+        transition_ += dt / 0.32f;
+        if (transition_ >= 1.0f && pendingGoto_) {
+            stack_.clear();
+            stack_.push_back(makeScreen(pendingGoto_->id, pendingGoto_->arg, *ctx_));
+            pendingGoto_.reset();
+            phase_ = Phase::Opening;
+            transition_ = 0.0f;
+        }
+    } else if (phase_ == Phase::Opening) {
+        transition_ += dt / 0.4f;
+        if (transition_ >= 1.0f) phase_ = Phase::None;
+    }
+    if (stack_.empty()) return;
+    // The top screen is focused; screens below keep running only if every
+    // overlay above them allows it (LevelComplete lets the hug finish).
+    int lowest = static_cast<int>(stack_.size()) - 1;
+    while (lowest > 0 && !stack_[static_cast<std::size_t>(lowest)]->pausesBelow())
+        --lowest;
+    for (int i = lowest; i < static_cast<int>(stack_.size()); ++i) {
+        const bool focused = i == static_cast<int>(stack_.size()) - 1 && phase_ != Phase::Closing;
+        stack_[static_cast<std::size_t>(i)]->update(*ctx_, dt, focused);
+    }
+}
+
+void App::apply(const Command& c) {
+    // std::visit + `if constexpr`: one branch per alternative, chosen at compile time.
+    std::visit(
+        [this](const auto& cmd) {
+            using T = std::decay_t<decltype(cmd)>;
+            if constexpr (std::is_same_v<T, Goto>) {
+                if (phase_ == Phase::Closing) return; // already leaving
+                pendingGoto_ = cmd;
+                phase_ = Phase::Closing;
+                transition_ = 0.0f;
+            } else if constexpr (std::is_same_v<T, Push>) {
+                stack_.push_back(makeScreen(cmd.id, cmd.arg, *ctx_));
+            } else if constexpr (std::is_same_v<T, Pop>) {
+                if (stack_.size() > 1) stack_.pop_back();
+            } else if constexpr (std::is_same_v<T, Quit>) {
+                quit_ = true;
+            }
+        },
+        c);
+}
+
+void App::applyCommands() {
+    // Move the list out first: applying a command may create screens that
+    // post new commands while we are iterating.
+    auto commands = std::move(ctx_->commands);
+    ctx_->commands.clear();
+    for (const auto& c : commands)
+        apply(c);
+}
+
+void App::drawTransition() const {
+    if (phase_ == Phase::None) return;
+    // An iris wipe: a dark ring closes in on the centre, then opens again.
+    const float t = clampv(transition_, 0.0f, 1.0f);
+    const float maxR = 760.0f;
+    const float r =
+        phase_ == Phase::Closing ? maxR * (1.0f - ease::inCubic(t)) : maxR * ease::outCubic(t);
+    UiScope ui(ctx_->view);
+    DrawRing({640, 360}, r, 1600, 0, 360, 72, pal::kNight);
+    DrawRing({640, 360}, std::max(0.0f, r - 10), r, 0, 360, 72, fade(pal::kDawn, 0.6f));
+}
+
+void App::render(float alpha) {
+    // 1. Off-screen passes (light maps) before anything touches the screen.
+    std::size_t first = stack_.size();
+    while (first > 0) {
+        --first;
+        if (stack_[first]->opaque()) break;
+    }
+    for (std::size_t i = first; i < stack_.size(); ++i)
+        stack_[i]->prepare(*ctx_, alpha);
+
+    // 2. Main pass.
+    const Letterbox& lb = ctx_->view;
+    if (options_.capturing())
+        BeginTextureMode(captureTarget_.get());
+    else
+        BeginDrawing();
+    ClearBackground(rgb(0x140C0A)); // the letterbox bars
+    BeginScissorMode(static_cast<int>(lb.destination.x), static_cast<int>(lb.destination.y),
+                     static_cast<int>(lb.destination.w + 0.5f),
+                     static_cast<int>(lb.destination.h + 0.5f));
+    for (std::size_t i = first; i < stack_.size(); ++i)
+        stack_[i]->draw(*ctx_, alpha);
+    drawTransition();
+    EndScissorMode();
+    if (options_.showFps) {
+        char buf[32];
+        std::snprintf(buf, sizeof buf, "%d FPS", GetFPS());
+        DrawText(buf, 10, 10, 20, LIME);
+    }
+    if (options_.capturing())
+        EndTextureMode();
+    else
+        EndDrawing();
+}
+
+bool App::saveCapture() {
+    Image img = LoadImageFromTexture(captureTarget_.get().texture);
+    ImageFlipVertical(&img); // OpenGL textures are stored bottom-up
+    // Drop the alpha channel: translucent drawing lowers alpha in the render
+    // texture, and image viewers would show that as a washed-out, see-through PNG.
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
+    ImageResize(&img, 1280, 720);
+    const bool ok = ExportImage(img, options_.screenshot->c_str());
+    UnloadImage(img);
+    std::printf("%s %s\n", ok ? "saved" : "FAILED to save", options_.screenshot->c_str());
+    return ok;
+}
+
+} // namespace alba

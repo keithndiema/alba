@@ -86,6 +86,10 @@ if(ALBA_BUILD_GAME)
         URL_HASH SHA256=aea98ecf5bc5c5e0b789a76de0083a21a70457050ea4cc2aec7566935f5e258e
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_MakeAvailable(raylib)
+    # raylib is third-party code: silence ITS warnings so ours stay visible.
+    if(NOT MSVC)
+        target_compile_options(raylib PRIVATE -w)
+    endif()
 
     file(GLOB ALBA_GAME_SOURCES CONFIGURE_DEPENDS
          ${CMAKE_SOURCE_DIR}/src/platform/*.cpp

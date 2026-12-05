@@ -10,6 +10,9 @@
 #include "core/StringUtil.hpp"
 #include "core/Timer.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 using namespace alba;
 
 TEST_CASE("Vec2 arithmetic and length") {
@@ -106,4 +109,29 @@ TEST_CASE("String helpers") {
     CHECK(str::parseFloat("2.5").value() == doctest::Approx(2.5f));
     CHECK_FALSE(str::parseFloat("2.5x").has_value());
     CHECK_FALSE(str::parseInt("").has_value());
+}
+
+#include "core/Synth.hpp"
+
+TEST_CASE("Synthesised sounds are non-silent and within [-1, 1]") {
+    for (int i = 0; i < static_cast<int>(synth::Effect::Count); ++i) {
+        const auto b = synth::makeEffect(static_cast<synth::Effect>(i));
+        REQUIRE_FALSE(b.empty());
+        float peak = 0;
+        for (float v : b)
+            peak = std::max(peak, std::fabs(v));
+        CHECK(peak > 0.1f);
+        CHECK(peak <= 1.0f);
+    }
+}
+
+TEST_CASE("The music loop is long enough and joins seamlessly") {
+    const auto m = synth::makeMusicLoop();
+    CHECK(m.size() > static_cast<std::size_t>(synth::kSampleRate * 20));
+    // The jump from the last sample back to the first must look like any other
+    // step between neighbouring samples inside the loop (i.e. no click).
+    float maxStep = 0;
+    for (std::size_t i = 1; i < m.size(); ++i)
+        maxStep = std::max(maxStep, std::fabs(m[i] - m[i - 1]));
+    CHECK(std::fabs(m.back() - m.front()) <= maxStep);
 }

@@ -48,19 +48,32 @@ bool AppContext::touchUi() const {
 // ---- App -------------------------------------------------------------------------
 App::App(Options options) : options_(std::move(options)) {
     unsigned int flags = FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT;
+#if !defined(PLATFORM_ANDROID)
+    flags |= FLAG_WINDOW_RESIZABLE; // on the web: the canvas follows the browser window
+#endif
 #if !defined(PLATFORM_ANDROID) && !defined(__EMSCRIPTEN__)
-    flags |= FLAG_WINDOW_RESIZABLE;
     if (options_.capturing()) flags |= FLAG_WINDOW_HIDDEN;
 #endif
     SetConfigFlags(flags);
     if (options_.capturing()) SetTraceLogLevel(LOG_WARNING);
+#if defined(PLATFORM_ANDROID)
+    // 0 x 0 = "use the phone's full native resolution"; we letterbox ourselves.
+    window_ = std::make_unique<rl::Window>(0, 0, "Alba");
+#else
     window_ = std::make_unique<rl::Window>(options_.width, options_.height, "Alba");
+#endif
     SetExitKey(KEY_NULL); // ESC / Android BACK must pause, never quit
     SetTargetFPS(60);
     if (options_.fullscreen) ToggleFullscreen();
     rlDisableBackfaceCulling(); // characters are flipped with negative scale
 
     files::init();
+#if !defined(PLATFORM_ANDROID) && !defined(__EMSCRIPTEN__)
+    if (Image icon = LoadImage(files::assetPath("icon.png").c_str()); icon.data) {
+        SetWindowIcon(icon);
+        UnloadImage(icon);
+    }
+#endif
     haptics::init();
     audio_ = std::make_unique<Audio>();
     ui_.load();

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Alba</title>
+  <link rel="icon" href="icon.png">
+  <style>
+    html, body { margin: 0; height: 100%; background: #140c0a; color: #fff3dc;
+                 font-family: system-ui, sans-serif; overflow: hidden; touch-action: none; }
+    #canvas { display: block; margin: 0 auto; outline: none; }
+    #status { position: fixed; inset: 0; display: flex; flex-direction: column;
+              align-items: center; justify-content: center; gap: 12px; pointer-events: none; }
+    #status small { opacity: .7 }
+  </style>
+</head>
+<body>
+  <div id="status">Loading Alba…<small>a C++ puzzle-platformer about keeping your omwoyo up</small></div>
+  <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+  <script>
+    var Module = {
+      canvas: document.getElementById('canvas'),
+      setStatus: function (t) { var s = document.getElementById('status');
+        if (!t) { s.style.display = 'none'; } else { s.firstChild.nodeValue = t; } },
+      print: function (t) { console.log(t); },
+      printErr: function (t) { console.warn(t); }
+    };
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>

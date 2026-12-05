@@ -1,0 +1,59 @@
+# Build the game and run all unit + playthrough tests on every push.
+name: desktop
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install raylib build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libgl1-mesa-dev libasound2-dev libwayland-dev libxkbcommon-dev xvfb
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build (warnings in our code are printed here; there should be none)
+        run: cmake --build build 2>&1 | tee build.log
+      - name: Check for warnings in our code
+        run: |
+          if grep -E "src/.*warning:|tests/.*warning:" build.log; then
+            echo "::error::compiler warnings in Alba's code"; exit 1
+          fi
+      - name: Unit + playthrough tests
+        run: ./build/alba_tests --duration=true
+      - name: Smoke test - render the title and level 8 headlessly
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" ./build/alba --screen title --frames 60 --screenshot title.png
+          xvfb-run -a -s "-screen 0 1280x720x24" ./build/alba --level 8 --autoplay --frames 200 --screenshot level8.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-screenshots
+          path: "*.png"
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (MSVC)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Tests
+        run: ./build/Release/alba_tests.exe
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force alba-windows | Out-Null
+          Copy-Item build/Release/alba.exe alba-windows/
+          Copy-Item -Recurse assets alba-windows/assets
+          Copy-Item LICENSE, CREDITS.md alba-windows/ -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alba-windows
+          path: alba-windows

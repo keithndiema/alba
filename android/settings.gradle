@@ -1,0 +1,18 @@
+// Alba Android project. Built in the cloud by .github/workflows/android.yml,
+// so you never need Android Studio or the ~1 GB SDK/NDK on your laptop.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "Alba"
+include(":app")

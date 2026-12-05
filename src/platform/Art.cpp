@@ -81,9 +81,12 @@ struct Canvas {
         img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
         img.data = const_cast<Color*>(px.data()); // LoadTextureFromImage copies to the GPU
         rl::Texture t(LoadTextureFromImage(img));
-        if (mipmaps) GenTextureMipmaps(&t.get());
-        SetTextureFilter(t.get(), mipmaps ? TEXTURE_FILTER_TRILINEAR : TEXTURE_FILTER_BILINEAR);
-        SetTextureWrap(t.get(), repeat ? TEXTURE_WRAP_REPEAT : TEXTURE_WRAP_CLAMP);
+        // OpenGL ES 2 (Android) only allows mipmaps and REPEAT on power-of-two
+        // textures; anything else would render black on the phone.
+        const bool pot = (w & (w - 1)) == 0 && (h & (h - 1)) == 0;
+        if (mipmaps && pot) GenTextureMipmaps(&t.get());
+        SetTextureFilter(t.get(), t.get().mipmaps > 1 ? TEXTURE_FILTER_TRILINEAR : TEXTURE_FILTER_BILINEAR);
+        SetTextureWrap(t.get(), repeat && pot ? TEXTURE_WRAP_REPEAT : TEXTURE_WRAP_CLAMP);
         return t;
     }
 };

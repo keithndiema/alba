@@ -1,0 +1,28 @@
+# Build output
+build*/
+out/
+cmake-build-*/
+*.o
+*.a
+*.so
+*.exe
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Editors / OS
+.vscode/*
+!.vscode/settings.json
+.idea/
+.DS_Store
+
+# Local save file when running from the build dir
+save.txt

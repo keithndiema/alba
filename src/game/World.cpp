@@ -88,7 +88,7 @@ void World::gatherSolids(const Rect& area, std::vector<Solid>& out, bool include
             }
     for (const auto& b : blocks_)
         if (b.eaten < 1.0f && b.rect.overlaps(area))
-            out.push_back({b.rect, SolidKind::Block, b.id});
+            out.push_back({b.solidRect(), SolidKind::Block, b.id});
     for (std::size_t i = 0; i < platforms_.size(); ++i)
         if (platforms_[i].rect.overlaps(area))
             out.push_back({platforms_[i].rect, SolidKind::Platform, static_cast<int>(i)});
@@ -362,7 +362,7 @@ void World::updateGates(float dt) {
             if (katoBox.overlaps(sensor) || (kizBox && kizBox->overlaps(sensor))) pressed = true;
             // Painted blocks are solid paint: they can hold a plate down too.
             for (const auto& b : blocks_)
-                if (b.eaten < 1.0f && b.rect.overlaps(sensor)) pressed = true;
+                if (b.eaten < 1.0f && b.solidRect().overlaps(sensor)) pressed = true;
         }
     if (pressed != platePressed_)
         events_.push_back(

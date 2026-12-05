@@ -43,6 +43,17 @@ struct PaintBlock {
     bool beingEaten = false;
     int pattern = 0; ///< which kitenge pattern the renderer uses
     int palette = 0; ///< which colour set
+
+    bool eatFromLeft = true; ///< Kizikiza chews from the end nearest to it
+
+    /// The part that is still solid. Kizikiza eats a block from one END, so
+    /// a bridge vanishes progressively towards Kato: you can see the danger
+    /// coming, and when the bitten edge reaches his feet, he falls.
+    [[nodiscard]] Rect solidRect() const {
+        const float bitten = rect.w * eaten;
+        return eatFromLeft ? Rect{rect.x + bitten, rect.y, rect.w - bitten, rect.h}
+                           : Rect{rect.x, rect.y, rect.w - bitten, rect.h};
+    }
 };
 
 enum class KizState { Follow, Hunt, Eat, Sleep };

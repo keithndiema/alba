@@ -139,13 +139,17 @@ void Kizikiza::updateHunt(float dt, const View& view) {
         enter(KizState::Follow);
         return;
     }
-    const Vec2 goal{b->rect.center().x, b->rect.top() - 18.0f};
+    // Fly to the end of the block nearest to us.
+    const float endX =
+        pos_.x <= b->rect.center().x ? b->rect.left() + 10.0f : b->rect.right() - 10.0f;
+    const Vec2 goal{endX, b->rect.top() - 18.0f};
     const Vec2 to = goal - pos_;
     const float dist = to.length();
     const float stepLen = kKizHuntSpeed * dt;
     if (dist <= stepLen + 2.0f) {
         pos_ = goal;
         vel_ = {};
+        if (!b->beingEaten && b->eaten <= 0.0f) b->eatFromLeft = pos_.x <= b->rect.center().x;
         b->beingEaten = true;
         enter(KizState::Eat);
         return;
@@ -163,16 +167,17 @@ void Kizikiza::updateEat(float dt, const View& view, std::vector<GameEvent>& eve
     }
     b->beingEaten = true;
     b->eaten = std::min(1.0f, b->eaten + dt / kKizEatTime);
-    // Hover over the shrinking block: it crumbles from the top down.
-    const float visibleTop = b->rect.top() + b->rect.h * b->eaten;
-    const Vec2 goal{b->rect.center().x, visibleTop - 18.0f};
-    pos_.x = damp(pos_.x, goal.x, 12.0f, dt);
-    pos_.y = damp(pos_.y, goal.y, 12.0f, dt);
+    // Hover over the bitten edge as it moves along the block.
+    const Rect solid = b->solidRect();
+    const float edgeX = b->eatFromLeft ? solid.left() + 10.0f : solid.right() - 10.0f;
+    const Vec2 goal{edgeX, solid.top() - 18.0f};
+    pos_.x = damp(pos_.x, goal.x, 14.0f, dt);
+    pos_.y = damp(pos_.y, goal.y, 14.0f, dt);
 
     chompTimer_ -= dt;
     if (chompTimer_ <= 0.0f) {
         chompTimer_ = kKizChompInterval;
-        events.push_back({EventType::Chomp, {b->rect.center().x, visibleTop}, b->eaten});
+        events.push_back({EventType::Chomp, {edgeX, solid.top()}, b->eaten});
     }
     if (b->eaten >= 1.0f) {
         // The World removes fully eaten blocks after this update.

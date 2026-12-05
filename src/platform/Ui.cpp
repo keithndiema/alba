@@ -22,8 +22,8 @@ void Ui::load() {
         f = GetFontDefault(); // never crash over a font
     else {
         GenTextureMipmaps(&f.texture); // skipped by raylib if the GPU can't
-        SetTextureFilter(f.texture,
-                         f.texture.mipmaps > 1 ? TEXTURE_FILTER_TRILINEAR : TEXTURE_FILTER_BILINEAR);
+        SetTextureFilter(f.texture, f.texture.mipmaps > 1 ? TEXTURE_FILTER_TRILINEAR
+                                                          : TEXTURE_FILTER_BILINEAR);
     }
     font_ = rl::FontHandle(f);
 }

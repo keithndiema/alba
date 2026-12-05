@@ -1,0 +1,9 @@
+# Alba level play order (one file per line, '#' = comment)
+01_first_light.txt
+02_first_stroke.txt
+03_hungry_shadow.txt
+04_sweet_ffene.txt
+05_rolling_ledges.txt
+06_heavy_heart.txt
+07_friends_nearby.txt
+08_night_burrow.txt

@@ -1,0 +1,21 @@
+name: First Stroke
+hint: Too high to jump? Tap PAINT and drag a block, then climb it.
+friend: Nakato
+ink: 3
+par: 12
+---
+##############################
+#                            #
+#                            #
+#                            #
+#                            #
+#                            #
+#                            #
+#                            #
+#  K                         #
+#            ##              #
+#            ##              #
+# P          ##           F  #
+##############################
+##############################
+##############################

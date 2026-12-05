@@ -1,0 +1,21 @@
+name: Hungry Shadow
+hint: Kizikiza eats what you paint. Paint a bridge and cross quickly!
+friend: Nakato
+ink: 5
+par: 12
+---
+####################################
+#                                  #
+#                                  #
+#                                  #
+#                                  #
+#                                  #
+#                                  #
+#                                  #
+#  K                               #
+#                                  #
+#                                  #
+# P                             F  #
+##########^^^^^^^^##################
+####################################
+####################################

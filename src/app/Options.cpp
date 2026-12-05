@@ -3,6 +3,9 @@
 #include "core/StringUtil.hpp"
 
 #include <string_view>
+#if !defined(PLATFORM_ANDROID) && !defined(__EMSCRIPTEN__)
+#include <filesystem>
+#endif
 
 namespace alba {
 
@@ -62,6 +65,11 @@ Options Options::parse(int argc, char** argv) {
         }
     }
     if (o.capturing() && o.frames == 0) o.frames = 120;
+#if !defined(PLATFORM_ANDROID) && !defined(__EMSCRIPTEN__)
+    // The game later changes directory to find its assets, so remember the
+    // screenshot path relative to where the user ran the command.
+    if (o.screenshot) o.screenshot = std::filesystem::absolute(*o.screenshot).string();
+#endif
     return o;
 }
 

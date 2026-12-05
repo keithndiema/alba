@@ -1,0 +1,31 @@
+flowchart TB
+  subgraph APP["src/app — screens and main loop"]
+    MAIN["main.cpp"] --> APPC["App<br/>fixed 60 Hz timestep"]
+    APPC --> STACK["Screen stack<br/>unique_ptr&lt;Screen&gt;"]
+    STACK --> SCR["Splash · Title · LevelSelect · Play<br/>Pause · Settings · LevelComplete · Credits · About"]
+  end
+  subgraph PLAT["src/platform — raylib adapters"]
+    REN["WorldRenderer · Art · Particles"]
+    INP["Input · Controls (multi-touch)"]
+    AUD["Audio (stream + SFX)"]
+    MISC["Files · Haptics (JNI) · Ui · RAII handles"]
+  end
+  subgraph GAME["src/game — rules (no raylib, unit-tested)"]
+    WORLD["World::step()"] --> PHYS["Physics (AABB)"]
+    WORLD --> KIZ["Kizikiza FSM"]
+    WORLD --> LVL["Level + LevelParser"]
+    AUTO["Autopilot + Solutions"] --> WORLD
+    SAVE["SaveData"]
+  end
+  subgraph CORE["src/core — maths and utilities (no raylib)"]
+    C1["Vec2 · Rect · MathUtil · Easing"]
+    C2["Rng · Timer · FixedTimestep · Letterbox"]
+    C3["StringUtil · Synth (Karplus–Strong)"]
+  end
+  APP --> PLAT
+  APP --> GAME
+  PLAT --> GAME
+  GAME --> CORE
+  PLAT --> CORE
+  PLAT --> RL[("raylib 5.5<br/>OpenGL / GLES2 · miniaudio")]
+  TESTS["tests/ (doctest)<br/>unit + playthrough"] --> GAME

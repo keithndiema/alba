@@ -1,0 +1,65 @@
+classDiagram
+  class App {
+    -stack_ : vector~unique_ptr~Screen~~
+    -timestep_ : FixedTimestep
+    +run() int
+  }
+  class Screen {
+    <<abstract>>
+    +update(ctx, dt, focused)*
+    +draw(ctx, alpha)*
+    +opaque() bool
+    +pausesBelow() bool
+  }
+  class PlayScreen {
+    -world_ : unique_ptr~World~
+    -renderer_ : WorldRenderer
+    -controls_ : Controls
+  }
+  class World {
+    +step(InputFrame)
+    +tryPaint(Rect) PaintOutcome
+    +events() vector~GameEvent~
+  }
+  class Kizikiza {
+    -state_ : KizState
+    +update(dt, View, events)
+    +feed() bool
+    +shrink()
+  }
+  class Level {
+    +tiles : vector~TileType~
+    +ink : float
+    +hint : string
+  }
+  class LevelParser {
+    +parseLevel(text) variant~Level,LevelError~
+  }
+  class Player {
+    +body : Body
+    +coyote : Countdown
+    +jumpBuffer : Countdown
+  }
+  class Autopilot {
+    -script_ : vector~Action~
+    +next(World) InputFrame
+  }
+  class WorldRenderer {
+    +draw(World, alpha, Letterbox)
+  }
+  class Handle~T,Unload~ {
+    RAII raylib resource
+  }
+  App *-- "many" Screen
+  Screen <|-- PlayScreen
+  Screen <|-- TitleScreen
+  Screen <|-- PauseScreen
+  PlayScreen *-- World
+  PlayScreen *-- WorldRenderer
+  World *-- Player
+  World o-- "0..1" Kizikiza
+  World *-- Level
+  LevelParser ..> Level : creates
+  Autopilot ..> World : drives
+  WorldRenderer ..> World : reads (const)
+  WorldRenderer ..> Handle

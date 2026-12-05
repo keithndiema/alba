@@ -1,0 +1,11 @@
+flowchart LR
+  A["frame starts<br/>dt = GetFrameTime()"] --> B["Input.poll()<br/>latch taps"]
+  B --> C["accumulator += dt"]
+  C --> D{"accumulator ≥ 1/60 s ?"}
+  D -- yes --> E["Screen.update(1/60)<br/>World.step(input)"]
+  E --> F["consume taps<br/>apply screen commands"]
+  F --> G["accumulator -= 1/60"]
+  G --> D
+  D -- no --> H["alpha = accumulator / step"]
+  H --> I["render: lerp(previous, current, alpha)"]
+  I --> A

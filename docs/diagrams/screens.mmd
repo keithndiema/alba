@@ -1,0 +1,22 @@
+stateDiagram-v2
+  [*] --> Splash
+  Splash --> Title : 2.8 s or tap
+  Title --> LevelSelect : Play
+  Title --> Settings : push overlay
+  Settings --> Title : pop
+  Title --> About
+  Title --> Credits
+  About --> Title : back
+  Credits --> Title : back
+  LevelSelect --> Title : back
+  LevelSelect --> Playing : choose level
+  Playing --> Paused : pause / BACK / app loses focus
+  Paused --> Playing : resume / BACK
+  Paused --> Settings : push overlay
+  Paused --> LevelSelect
+  Paused --> Title
+  Playing --> Playing : death → restart
+  Playing --> LevelComplete : hug a friend
+  LevelComplete --> Playing : next level / again
+  LevelComplete --> Credits : after level 8
+  LevelComplete --> LevelSelect

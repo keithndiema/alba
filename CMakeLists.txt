@@ -80,11 +80,17 @@ if(ALBA_BUILD_GAME)
     else()
         set(PLATFORM "Desktop" CACHE STRING "" FORCE)
     endif()
+    # DOWNLOAD_EXTRACT_TIMESTAMP only exists from CMake 3.24; the Android SDK
+    # ships CMake 3.22, which would mis-read it as part of URL_HASH.
+    set(ALBA_RAYLIB_EXTRA_ARGS "")
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+        set(ALBA_RAYLIB_EXTRA_ARGS DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    endif()
     FetchContent_Declare(
         raylib
         URL https://github.com/raysan5/raylib/archive/refs/tags/5.5.tar.gz
         URL_HASH SHA256=aea98ecf5bc5c5e0b789a76de0083a21a70457050ea4cc2aec7566935f5e258e
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+        ${ALBA_RAYLIB_EXTRA_ARGS})
     FetchContent_MakeAvailable(raylib)
     # raylib is third-party code: silence ITS warnings so ours stay visible.
     if(NOT MSVC)

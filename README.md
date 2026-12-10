@@ -10,9 +10,9 @@ Feed it jackfruit (*ffene*) and it falls asleep, and a sleeping shadow is
 something you can stand on. Each level ends with a hug from a friend.
 *Alba* means **dawn**.
 
-By **The Alba authors**, ,
-supervised by **a mentor**. Written in **C++17** with **raylib 5.5**. Runs on
-**Android, Linux, Windows and the web**.
+**A complete, tested C++ game for anyone who wants to learn C++.** Read the
+code, build it, break it, change it. Written in **C++17** with **raylib 5.5**,
+it runs on **Android, Linux, Windows and the web** from one code base.
 
 | | |
 |---|---|
@@ -66,8 +66,18 @@ Windows, web, adb install and release signing are covered in
 | `src/app` | main loop and the screens |
 | `tests` | unit tests and level playthroughs |
 
-For a guided tour with exercises, read **[docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md)**.
-The project write-up is in **[docs/REPORT.md](docs/REPORT.md)**.
+## Learning C++ with Alba
+
+1. Build it and play a few levels.
+2. Follow **[docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md)**, a guided tour of the code with exercises.
+3. Read **[docs/DESIGN.md](docs/DESIGN.md)** for how the pieces fit together and why.
+4. Start with `src/game`: it has no graphics, and the tests in `tests/` show
+   exactly what each part is supposed to do. Change something, run
+   `./build/alba_tests`, and see what breaks.
+
+Things you'll see used for real: classes and RAII, `std::unique_ptr`,
+templates, `std::variant` / `std::visit`, `std::optional`, the STL, a fixed
+timestep game loop, state machines, and unit testing with doctest.
 
 ## Credits
 

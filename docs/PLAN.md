@@ -34,9 +34,9 @@ alba/
 ├── web/                      # Emscripten HTML shell
 ├── tools/                    # icon generator, screenshot capture, diagram rendering
 ├── docs/
-│   ├── screenshots/
-│   ├── LEARNING_GUIDE.md
-│   └── PRESENTATION_NOTES.md
+│   ├── screenshots/, diagrams/
+│   ├── BUILDING.md, DESIGN.md
+│   └── LEARNING_GUIDE.md
 └── .github/workflows/        # desktop.yml, android.yml, windows.yml, web.yml
 ```
 
@@ -71,5 +71,5 @@ want it later: `sudo dnf install xorg-x11-server-Xvfb` (~5 MB).
 | 6 | Levels 5–8: moving platforms, pressure plate (Kizikiza helps), shrinking friends, dark burrow |
 | 7 | Android Gradle project, JNI haptics, back button, CI (APK + Windows), GitHub repo |
 | 8 | Web build + GitHub Pages |
-| 9 | Report (MD/PDF/DOCX), README, learning guide, presentation notes |
+| 9 | README, design overview, learning guide |
 | 10 | Clean-clone audit + Definition of Done |

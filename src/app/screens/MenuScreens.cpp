@@ -58,10 +58,8 @@ public:
         const float a = clampv((t_ - 0.5f) / 0.8f, 0.0f, 1.0f);
         ctx.ui.text("Alba", {640, 300}, 130, fade(pal::kCream, a), Align::Center, true);
         const float b = clampv((t_ - 1.1f) / 0.8f, 0.0f, 1.0f);
-        ctx.ui.text("a game by The Alba authors", {640, 520}, 28, fade(pal::kCream, b),
+        ctx.ui.text("an open C++ learning project", {640, 520}, 28, fade(pal::kCream, b),
                     Align::Center);
-        ctx.ui.text("", {640, 560}, 22,
-                    fade(pal::kDawn, b), Align::Center);
         ctx.ui.text("made with C++ and raylib", {640, 660}, 18, fade(pal::kCream, b * 0.6f),
                     Align::Center);
     }

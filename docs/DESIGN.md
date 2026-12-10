@@ -1,9 +1,6 @@
-# Alba: Project Report
+# Alba: Design Overview
 
-**The Alba authors**, , 
-**Supervisor:** a mentor · **Date:** December 2026
-
----
+How the game is put together, how it is tested, and what is left to do.
 
 ## 1. Summary
 
@@ -16,9 +13,9 @@ picture of low mood: rest, kindness and friends make it smaller.
 
 ## 2. Goals
 
-The project had three requirements:
+The project has three aims:
 
-1. **Written in C++**, because the main aim is learning C++.
+1. **Written in C++**, so it can be used to learn C++.
 2. **Runs smoothly on Android phones.**
 3. **Looks and feels polished**, like a good mobile game.
 
@@ -95,21 +92,21 @@ the download is small and there are no copyright issues.
 ## 7. Limitations and next steps
 
 - **Not yet tested on a real phone.** The Android app builds, but still needs
-  to be played on the Samsung A05.
+  to be played on a real phone.
 - Web saves are lost when the page reloads.
 - Only 8 levels; a level editor and more levels would be good next steps.
 - Accessibility: colour-blind palettes and remappable controls.
 
 ## 8. Conclusion
 
-Alba meets its main goal of learning C++ through a real, tested,
-multi-platform program. It plays smoothly on desktop and is ready for
+Alba is a real, tested, multi-platform C++ program that is small enough to
+read in full, which makes it a good place to learn C++. It plays smoothly on desktop and is ready for
 testing on Android. It also shows that a game about a heavy shadow can be
 warm: kindness, rest and friends are what make the darkness smaller.
 
 ## Declaration of AI assistance
 
-I used an AI coding assistant (Claude, by Anthropic) as a mentor and pair
-programmer. It helped with design, code, tests and documentation. I directed
-the work, reviewed it, and use [LEARNING_GUIDE.md](LEARNING_GUIDE.md) to study
-and extend every part of the code.
+Alba was built with an AI coding assistant (Claude, by Anthropic) as a mentor
+and pair programmer. It helped with design, code, tests and documentation.
+[LEARNING_GUIDE.md](LEARNING_GUIDE.md) walks through every part of the code so
+you can study and extend it yourself.

@@ -89,9 +89,7 @@ private:
 const char* const kCredits =
     "ALBA\n"
     "a puzzle-platformer about keeping your omwoyo up\n\n"
-    "Design, code and levels\nThe Alba authors\n\n\n"
-    "Supervisor\na mentor\n\n"
-    "\n\n\n"
+    "An open project for anyone learning C++\n\n"
     "Built with\nC++17, raylib 5.5 (zlib licence), CMake, doctest\n\n"
     "Font\nComfortaa by Johan Aakerlund (SIL Open Font License 1.1)\n\n"
     "Art and sound\nAll drawn and synthesised in code. No image or audio files.\n"

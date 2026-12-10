@@ -5,6 +5,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read   # least privilege: this workflow only reads the code
+
 jobs:
   linux:
     runs-on: ubuntu-24.04

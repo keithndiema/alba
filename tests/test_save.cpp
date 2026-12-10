@@ -50,8 +50,8 @@ TEST_CASE("Stars: finish, no restarts, beat par") {
 }
 
 TEST_CASE("save parsing rejects huge and non-finite numbers") {
-    const SaveData d =
-        SaveData::parse("unlocked=99999999999\nstars=1e30,nan,-inf,2\nbest=inf,1e40\nsfx_volume=nan\n");
+    const SaveData d = SaveData::parse(
+        "unlocked=99999999999\nstars=1e30,nan,-inf,2\nbest=inf,1e40\nsfx_volume=nan\n");
     CHECK(d.unlocked == 1);
     CHECK(d.stars[0] == 3);
     CHECK(d.stars[1] == 0);

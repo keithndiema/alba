@@ -106,6 +106,9 @@ if(ALBA_BUILD_GAME)
         # On Android the game is a shared library loaded by NativeActivity.
         add_library(alba SHARED ${ALBA_GAME_SOURCES})
         target_compile_definitions(alba PRIVATE PLATFORM_ANDROID)
+        # raylib compiles android_native_app_glue.c itself but keeps the header
+        # path private; Haptics.cpp needs the header for struct android_app.
+        target_include_directories(alba PRIVATE ${ANDROID_NDK}/sources/android/native_app_glue)
         # Keep the NativeActivity entry point that android_native_app_glue exports.
         target_link_options(alba PRIVATE -u ANativeActivity_onCreate)
         target_link_libraries(alba PRIVATE android log EGL GLESv2 OpenSLES)

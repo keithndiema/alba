@@ -38,8 +38,11 @@ SaveData SaveData::parse(std::string_view text) {
             const std::size_t comma = v.find(',', start);
             const auto part = v.substr(
                 start, comma == std::string_view::npos ? std::string_view::npos : comma - start);
+            // Clamp while still a float, THEN convert: casting a huge float
+            // (e.g. "1e30") straight to int is undefined behaviour in C++.
             if (auto f = str::parseFloat(part))
-                arr[i] = clampv(static_cast<std::decay_t<decltype(arr[i])>>(*f), lo, hi);
+                arr[i] = static_cast<std::decay_t<decltype(arr[i])>>(
+                    clampv(*f, static_cast<float>(lo), static_cast<float>(hi)));
             ++i;
             if (comma == std::string_view::npos) break;
             start = comma + 1;

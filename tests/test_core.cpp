@@ -108,6 +108,9 @@ TEST_CASE("String helpers") {
     CHECK(lines[2].empty());
     CHECK(str::parseFloat("2.5").value() == doctest::Approx(2.5f));
     CHECK_FALSE(str::parseFloat("2.5x").has_value());
+    CHECK_FALSE(str::parseFloat("nan").has_value());
+    CHECK_FALSE(str::parseFloat("inf").has_value());
+    CHECK_FALSE(str::parseInt("99999999999").has_value());
     CHECK_FALSE(str::parseInt("").has_value());
 }
 

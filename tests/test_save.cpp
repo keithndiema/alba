@@ -48,3 +48,16 @@ TEST_CASE("Stars: finish, no restarts, beat par") {
     CHECK(computeStars(2, 10.0f, 20.0f) == 2);
     CHECK(computeStars(2, 30.0f, 20.0f) == 1);
 }
+
+TEST_CASE("save parsing rejects huge and non-finite numbers") {
+    const SaveData d =
+        SaveData::parse("unlocked=99999999999\nstars=1e30,nan,-inf,2\nbest=inf,1e40\nsfx_volume=nan\n");
+    CHECK(d.unlocked == 1);
+    CHECK(d.stars[0] == 3);
+    CHECK(d.stars[1] == 0);
+    CHECK(d.stars[2] == 0);
+    CHECK(d.stars[3] == 2);
+    CHECK(d.bestTime[0] == 0.0f);
+    CHECK(d.bestTime[1] == 0.0f);
+    CHECK(d.sfxVolume == SaveData{}.sfxVolume);
+}

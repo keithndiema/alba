@@ -1,6 +1,9 @@
 #include "core/StringUtil.hpp"
 
 #include <cctype>
+#include <cerrno>
+#include <climits>
+#include <cmath>
 #include <cstdlib>
 
 namespace alba::str {
@@ -39,8 +42,12 @@ std::optional<float> parseFloat(std::string_view s) {
     // consumed every character ("12abc" is an error, not 12).
     const std::string tmp(s);
     char* end = nullptr;
+    errno = 0;
     const float v = std::strtof(tmp.c_str(), &end);
     if (end != tmp.c_str() + tmp.size()) return std::nullopt;
+    // Reject "nan", "inf" and out-of-range values: a hand-edited save file
+    // must never feed a non-finite number into the game.
+    if (errno == ERANGE || !std::isfinite(v)) return std::nullopt;
     return v;
 }
 
@@ -49,8 +56,10 @@ std::optional<int> parseInt(std::string_view s) {
     if (s.empty()) return std::nullopt;
     const std::string tmp(s);
     char* end = nullptr;
+    errno = 0;
     const long v = std::strtol(tmp.c_str(), &end, 10);
     if (end != tmp.c_str() + tmp.size()) return std::nullopt;
+    if (errno == ERANGE || v < INT_MIN || v > INT_MAX) return std::nullopt; // would not fit in int
     return static_cast<int>(v);
 }
 

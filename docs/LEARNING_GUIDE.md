@@ -232,4 +232,3 @@ rows stay clear for the touch buttons.
 
 * The web build (`web.yml`) uses the same code with Emscripten. Try adding
   IndexedDB saving with `-lidbfs.js` and `FS.syncfs`.
-* Read the report's "Limitations and Future Work" section for bigger ideas.

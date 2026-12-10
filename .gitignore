@@ -26,3 +26,10 @@ android/local.properties
 
 # Local save file when running from the build dir
 save.txt
+
+# Local tooling
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.claude*
+*.claude.json

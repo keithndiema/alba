@@ -11,7 +11,7 @@
 //  functions or heap allocation.
 //
 //  The same scripts also drive the in-game "watch a solution" demo, and the
-//  screenshot tool (--autoplay) captures action shots for the report.
+//  screenshot tool (--autoplay) captures action shots for the README.
 // =============================================================================
 #pragma once
 

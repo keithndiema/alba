@@ -20,7 +20,7 @@
 ```
 alba/
 ├── CMakeLists.txt            # one build for desktop, Android (NDK) and web (Emscripten)
-├── Makefile                  # convenience: make, make test, make shots, make report
+├── Makefile                  # convenience: make, make test, make shots
 ├── assets/
 │   ├── fonts/                # Comfortaa-Bold.otf + OFL.txt
 │   └── levels/               # 01_*.txt … 08_*.txt (plain-text levels)
@@ -34,7 +34,6 @@ alba/
 ├── web/                      # Emscripten HTML shell
 ├── tools/                    # icon generator, screenshot capture, diagram rendering
 ├── docs/
-│   ├── report/               # Alba_Project_Report.md/.pdf/.docx + images
 │   ├── screenshots/
 │   ├── LEARNING_GUIDE.md
 │   └── PRESENTATION_NOTES.md

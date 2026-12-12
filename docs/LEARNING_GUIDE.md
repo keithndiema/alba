@@ -230,5 +230,7 @@ rows stay clear for the touch buttons.
 
 ## Phase 8 and beyond
 
-* The web build (`web.yml`) uses the same code with Emscripten. Try adding
-  IndexedDB saving with `-lidbfs.js` and `FS.syncfs`.
+* The web build (`web.yml`) uses the same code with Emscripten. Look at how
+  `platform/Files.cpp` saves to the browser's localStorage with `EM_JS`: a
+  few lines of JavaScript called straight from C++. Try showing a small
+  "progress saved" toast when `writeSave` succeeds.

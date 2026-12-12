@@ -93,7 +93,6 @@ the download is small and there are no copyright issues.
 
 - **Not yet tested on a real phone.** The Android app builds, but still needs
   to be played on a real phone.
-- Web saves are lost when the page reloads.
 - Only 8 levels; a level editor and more levels would be good next steps.
 - Accessibility: colour-blind palettes and remappable controls.
 

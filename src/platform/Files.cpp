@@ -5,6 +5,10 @@
 #include <cstdlib>
 #include <string>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
+
 #if !defined(PLATFORM_ANDROID) && !defined(__EMSCRIPTEN__)
 #include <filesystem>
 #include <fstream>
@@ -24,9 +28,30 @@ std::string savePath() {
 }
 #elif defined(__EMSCRIPTEN__)
 constexpr const char* kAssetPrefix = "assets/";
-std::string savePath() {
-    return "/save.txt";
-}
+
+// The browser's virtual file system lives in memory and is wiped on reload,
+// so the save goes to localStorage instead. It is small, synchronous and
+// kept per site. If storage is blocked (some private modes), the game still
+// runs; it just cannot remember progress.
+EM_JS_DEPS(alba_save, "$stringToNewUTF8");
+
+EM_JS(char*, alba_read_save, (), {
+    try {
+        const text = window.localStorage.getItem("alba.save");
+        return text === null ? 0 : stringToNewUTF8(text);
+    } catch (e) {
+        return 0;
+    }
+});
+
+EM_JS(int, alba_write_save, (const char* text), {
+    try {
+        window.localStorage.setItem("alba.save", UTF8ToString(text));
+        return 1;
+    } catch (e) {
+        return 0;
+    }
+});
 #else
 constexpr const char* kAssetPrefix = "assets/";
 std::string savePath() {
@@ -70,9 +95,14 @@ std::optional<std::string> readAsset(const std::string& relativePath) {
 }
 
 std::optional<std::string> readSave() {
-#if defined(PLATFORM_ANDROID) || defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__)
+    char* text = alba_read_save();
+    if (!text) return std::nullopt;
+    std::string out(text);
+    std::free(text); // allocated with malloc by stringToNewUTF8
+    return out;
+#elif defined(PLATFORM_ANDROID)
     const std::string path = savePath();
-    if (!FileExists(path.c_str()) && path.front() == '/') return std::nullopt;
     char* text = LoadFileText(path.c_str());
     if (!text) return std::nullopt;
     std::string out(text);
@@ -88,7 +118,9 @@ std::optional<std::string> readSave() {
 }
 
 bool writeSave(const std::string& contents) {
-#if defined(PLATFORM_ANDROID) || defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__)
+    return alba_write_save(contents.c_str()) != 0;
+#elif defined(PLATFORM_ANDROID)
     return SaveFileText(savePath().c_str(), const_cast<char*>(contents.c_str()));
 #else
     // Write to a temporary file, then rename: a crash mid-write can never
@@ -110,6 +142,8 @@ bool writeSave(const std::string& contents) {
 std::string savePathForDisplay() {
 #if defined(PLATFORM_ANDROID)
     return "app internal storage/save.txt";
+#elif defined(__EMSCRIPTEN__)
+    return "browser storage (localStorage)";
 #else
     return savePath();
 #endif

@@ -7,7 +7,9 @@
 //    Android: assets are INSIDE the APK; raylib reads them through Android's
 //             AAssetManager. The save goes to the app's private internal
 //             storage (no permission needed, deleted on uninstall).
-//    Web:     assets are preloaded into a virtual file system.
+//    Web:     assets are preloaded into a virtual file system. That file
+//             system is wiped on page reload, so the save is kept in the
+//             browser's localStorage instead.
 //
 //  The rest of the game only calls these functions and never cares which
 //  platform it is on.

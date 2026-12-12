@@ -30,6 +30,8 @@ std::unique_ptr<Screen> makeScreen(ScreenId id, int arg, AppContext& ctx) {
         return makeLevelCompleteScreen(ctx);
     case ScreenId::Credits:
         return makeCreditsScreen(ctx);
+    case ScreenId::Story:
+        return makeStoryScreen(ctx, arg);
     case ScreenId::About:
         return makeAboutScreen(ctx);
     }

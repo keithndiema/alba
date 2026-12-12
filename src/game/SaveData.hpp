@@ -35,6 +35,7 @@ struct SaveData {
     float musicVolume = 0.6f;
     bool touchControls = true; ///< show on-screen buttons on touch devices
     bool seenIntro = false;
+    int storySeen = 0; ///< bit i set = story interlude i has been shown
 
     [[nodiscard]] std::string serialize() const;
     /// Unknown keys and bad values are ignored, so an old or damaged save

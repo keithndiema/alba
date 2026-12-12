@@ -17,6 +17,7 @@
 #include "core/Letterbox.hpp"
 #include "core/Rect.hpp"
 #include "core/Vec2.hpp"
+#include "game/Story.hpp"
 #include "game/World.hpp"
 #include "platform/Particles.hpp"
 #include "platform/RaylibHandles.hpp"
@@ -45,6 +46,9 @@ public:
 
     /// Prepare for a (new or restarted) level: pre-render tiles, snap camera.
     void setLevel(const World& world, float pxScale);
+    /// Kato's emotional "weather" for this chapter (see game/Story.hpp):
+    /// it tints the burrow and sets how big Kizikiza is drawn.
+    void setMood(const story::Mood& mood) { mood_ = mood; }
     /// React to one simulation step's events (dust, splashes, shake…).
     void onEvents(const World& world);
     /// Advance presentation state by one fixed step.
@@ -111,6 +115,7 @@ private:
     float zedTimer_ = 0.0f;
     float moteTimer_ = 0.0f;
     float deathFlash_ = 0.0f;
+    story::Mood mood_{};
     int lastFruit_ = 0;
 };
 

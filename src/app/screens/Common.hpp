@@ -21,6 +21,11 @@ std::unique_ptr<Screen> makeSettingsScreen(AppContext& ctx);
 std::unique_ptr<Screen> makeLevelCompleteScreen(AppContext& ctx);
 std::unique_ptr<Screen> makeCreditsScreen(AppContext& ctx);
 std::unique_ptr<Screen> makeAboutScreen(AppContext& ctx);
+std::unique_ptr<Screen> makeStoryScreen(AppContext& ctx, int interlude);
+
+/// Where to go when the player starts a level: its chapter's story first (once),
+/// otherwise straight into play.
+Command startLevel(const AppContext& ctx, int levelIndex);
 
 // ---- Shared drawing -------------------------------------------------------------
 /// The animated "dawn over the burrow" backdrop used by every menu.

@@ -15,6 +15,12 @@ namespace alba {
 using namespace gfx;
 
 void Controls::configure(bool touchVisible, bool hasInk, bool hasFeed) {
+    // PlayScreen calls this every frame. Only a real change of layout may drop
+    // finger ownership; otherwise a held ◀ ▶, JUMP or paint drag would be
+    // forgotten one frame after it started.
+    const bool changed = !configured_ || touchVisible != touchVisible_ || hasInk != hasInk_ ||
+                         hasFeed != hasFeed_;
+    configured_ = true;
     touchVisible_ = touchVisible;
     hasInk_ = hasInk;
     hasFeed_ = hasFeed;
@@ -26,6 +32,10 @@ void Controls::configure(bool touchVisible, bool hasInk, bool hasFeed) {
     b(Btn::Paint) = {{hasFeed ? 896.0f : 1036.0f, 656}, 50, hasInk};
     b(Btn::Pause) = {{1236, 44}, 32, true};
     b(Btn::Hint) = {{1160, 44}, 32, true};
+    if (changed) releaseAll();
+}
+
+void Controls::releaseAll() {
     dpadOwner_ = jumpOwner_ = paintOwner_ = -1;
 }
 

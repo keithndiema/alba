@@ -5,6 +5,7 @@
 #include "app/LevelLibrary.hpp"
 #include "app/Options.hpp"
 #include "app/screens/Common.hpp"
+#include "game/Story.hpp"
 #include "core/Easing.hpp"
 #include "core/MathUtil.hpp"
 #include "platform/Audio.hpp"
@@ -283,9 +284,9 @@ public:
             const int next = result_.levelIndex + 1;
             if (*id == kNext) {
                 if (next < ctx.levels.count())
-                    ctx.go(Goto{ScreenId::Play, next});
+                    ctx.go(startLevel(ctx, next)); // a new chapter opens with its story
                 else
-                    ctx.go(Goto{ScreenId::Credits});
+                    ctx.go(Goto{ScreenId::Story, story::kEpilogue}); // the ending, then credits
             }
             if (*id == kReplay) ctx.go(Goto{ScreenId::Play, result_.levelIndex});
             if (*id == kLevelsBtn) ctx.go(Goto{ScreenId::LevelSelect});

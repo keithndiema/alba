@@ -46,6 +46,10 @@ public:
 
     /// Configure which buttons exist for this level.
     void configure(bool touchVisible, bool hasInk, bool hasFeed);
+    /// Forget which finger owns which control (call when input stops reaching
+    /// us, e.g. while paused: Android reuses finger ids, so a stale owner would
+    /// make the next unrelated touch act like the D-pad).
+    void releaseAll();
     /// Read input (once per simulation step).
     ControlState update(const Input& in, bool paintMode, float dt);
     void draw(const Ui& ui, bool paintMode, bool canFeed, int fruit, float time) const;
@@ -75,6 +79,7 @@ private:
     int paintOwner_ = -1;
     Vec2 paintStart_;
     Vec2 paintNow_;
+    bool configured_ = false;
     bool touchVisible_ = false;
     bool hasInk_ = false;
     bool hasFeed_ = false;

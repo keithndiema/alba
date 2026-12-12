@@ -47,7 +47,8 @@ enum class ScreenId {
     Settings,
     LevelComplete,
     Credits,
-    About
+    About,
+    Story ///< arg = interlude (story::kEpilogue for the ending)
 };
 
 struct Goto {

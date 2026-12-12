@@ -382,8 +382,10 @@ void WorldRenderer::drawBackground(const Letterbox& lb) const {
             DrawTexturePro(tex, {0, 0, w, static_cast<float>(tex.height)},
                            {x, y, w, static_cast<float>(tex.height)}, {0, 0}, 0, tint);
     };
-    layer(art_.farWall(), 0.25f, 0.0f, WHITE);
-    layer(art_.midLayer(), 0.55f, 0.0f, fade(WHITE, 0.85f));
+    // Mood: early chapters see the burrow grey and cold; it warms as Kato heals.
+    const Color wallTint = mix(rgb(0x8A8FA8), WHITE, mood_.warmth);
+    layer(art_.farWall(), 0.25f, 0.0f, wallTint);
+    layer(art_.midLayer(), 0.55f, 0.0f, fade(wallTint, 0.85f));
     EndMode2D();
 }
 
@@ -531,7 +533,7 @@ void WorldRenderer::drawCharacters(const World& world, float alpha) const {
                 {kbox.center().x - static_cast<float>(p.facing) * 10.0f, kbox.center().y - 4}, kc,
                 time_, kz->shrunk() ? 0.5f : 1.0f);
         KizPose kp;
-        kp.scale = kz->scale();
+        kp.scale = kz->scale() * mood_.shadowScale; // drawn bigger when Kato feels heavier
         kp.mood = static_cast<int>(kz->state());
         kp.lookX = clampv((kbox.center().x - kc.x) / 80.0f, -1.0f, 1.0f);
         kp.chew = std::fabs(std::sin(time_ * 14.0f));
@@ -732,6 +734,9 @@ void WorldRenderer::draw(const World& world, float alpha, const Letterbox& lb,
             prev = p;
         }
     }
+    // Mood overlays: a cold blue-grey wash and a little dimness in the heavy chapters.
+    if (mood_.warmth < 1.0f) DrawRectangle(0, 0, 1280, 720, fade(rgb(0x3A4660), (1.0f - mood_.warmth) * 0.28f));
+    if (mood_.light < 1.0f) DrawRectangle(0, 0, 1280, 720, fade(pal::kNight, (1.0f - mood_.light) * 0.9f));
     const Texture2D& v = art_.vignette();
     DrawTexturePro(v, {0, 0, static_cast<float>(v.width), static_cast<float>(v.height)},
                    {0, 0, kVirtualWidth, kVirtualHeight}, {0, 0}, 0, WHITE);

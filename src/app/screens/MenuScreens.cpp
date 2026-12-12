@@ -12,6 +12,7 @@
 #include "core/Easing.hpp"
 #include "core/MathUtil.hpp"
 #include "core/Rng.hpp"
+#include "game/Story.hpp"
 #include "platform/Art.hpp"
 #include "platform/Audio.hpp"
 #include "platform/Gfx.hpp"
@@ -172,6 +173,7 @@ private:
 //  Level select: a 4x2 grid of cards with locks and stars.
 // -----------------------------------------------------------------------------
 constexpr int kBack = 100;
+constexpr int kChapterChip = 200; ///< ids 200..203: chapter story buttons
 
 class LevelSelectScreen final : public Screen {
 public:
@@ -183,6 +185,15 @@ public:
             const float y = 170.0f + static_cast<float>(i / 4) * 250.0f;
             Button& b = buttons_.add(i, {x, y, 254, 226}, "", Icon::None, ButtonStyle::Card);
             b.enabled = i < ctx.save.unlocked && ctx.levels.at(i).level.has_value();
+        }
+        // Chapter chips: replay a chapter's story (once you have reached it).
+        for (int c = 0; c < story::kChapterCount; ++c) {
+            const auto& ch = story::chapters()[static_cast<std::size_t>(c)];
+            char label[64];
+            std::snprintf(label, sizeof label, "%d  %s", c + 1, ch.title);
+            Button& b = buttons_.add(kChapterChip + c, {96.0f + static_cast<float>(c) * 278.0f, 112, 254, 42},
+                                     label, Icon::None, ButtonStyle::Ghost);
+            b.enabled = ch.firstLevel < ctx.save.unlocked;
         }
     }
     void update(AppContext& ctx, float dt, bool focused) override {
@@ -196,8 +207,10 @@ public:
         if (auto id = buttons_.update(ctx.input, dt, &ctx.audio)) {
             if (*id == kBack)
                 ctx.go(Goto{ScreenId::Title});
+            else if (*id >= kChapterChip)
+                ctx.go(Goto{ScreenId::Story, *id - kChapterChip});
             else
-                ctx.go(Goto{ScreenId::Play, *id});
+                ctx.go(startLevel(ctx, *id)); // the chapter's story first, once
         }
     }
     void draw(AppContext& ctx, float) override {
@@ -216,7 +229,7 @@ public:
         buttons_.draw(ctx.ui, appear_);
         // Card contents drawn on top of the button cards.
         for (auto& b : buttons_.buttons()) {
-            if (b.id == kBack) continue;
+            if (b.id == kBack || b.id >= kChapterChip) continue;
             const int i = b.id;
             const float local =
                 clampv(appear_ * 1.6f - static_cast<float>(i + 1) * 0.08f, 0.0f, 1.0f);

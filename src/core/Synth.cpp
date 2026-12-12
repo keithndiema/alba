@@ -207,8 +207,8 @@ Buffer makeEffect(Effect e) {
 }
 
 Buffer makeMusicLoop() {
-    // 12/8 lilt, ~92 BPM dotted-quarter: one pulse = 0.163 s, 12 pulses per bar.
-    constexpr float kPulse = 0.163f;
+    // 12/8 lilt, ~79 BPM dotted-quarter: one pulse = 0.19 s, 12 pulses per bar.
+    constexpr float kPulse = 0.19f; // unhurried: Alba's story is a gentle one
     constexpr int kBars = 16;
     constexpr int kPulsesPerBar = 12;
     const std::size_t total = samples(kPulse * kPulsesPerBar * kBars);
@@ -257,7 +257,7 @@ Buffer makeMusicLoop() {
             const Buffer s = noise(0.06f, 0.9f, 0.004f, 0.012f, seed++);
             const std::size_t start = at(bar, p);
             for (std::size_t i = 0; i < s.size(); ++i)
-                out[(start + i) % total] += s[i] * (p % 6 == 0 ? 0.10f : 0.05f);
+                out[(start + i) % total] += s[i] * (p % 6 == 0 ? 0.06f : 0.03f);
         }
     }
     // A very quiet drone (D + A) like a resonating gourd, with a slow swell.

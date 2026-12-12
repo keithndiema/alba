@@ -26,6 +26,7 @@ std::string SaveData::serialize() const {
     os << "music_volume=" << musicVolume << "\n";
     os << "touch=" << (touchControls ? 1 : 0) << "\n";
     os << "seen_intro=" << (seenIntro ? 1 : 0) << "\n";
+    os << "story_seen=" << storySeen << "\n";
     return os.str();
 }
 
@@ -76,6 +77,8 @@ SaveData SaveData::parse(std::string_view text) {
             asBool(d.touchControls);
         } else if (key == "seen_intro") {
             asBool(d.seenIntro);
+        } else if (key == "story_seen") {
+            if (auto v = str::parseInt(val); v && *v >= 0 && *v < 1024) d.storySeen = *v;
         } else if (key == "sfx_volume") {
             asVol(d.sfxVolume);
         } else if (key == "music_volume") {

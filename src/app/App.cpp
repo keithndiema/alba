@@ -110,6 +110,8 @@ void App::openFirstScreens() {
         open(ScreenId::LevelSelect);
     else if (screen == "credits")
         open(ScreenId::Credits);
+    else if (screen == "story")
+        open(ScreenId::Story, o.level ? *o.level - 1 : 0); // --level 5 = the epilogue
     else if (screen == "about")
         open(ScreenId::About);
     else if (screen == "settings") {

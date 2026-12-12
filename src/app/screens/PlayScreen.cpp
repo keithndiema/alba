@@ -12,6 +12,7 @@
 #include "core/Easing.hpp"
 #include "core/MathUtil.hpp"
 #include "game/Solutions.hpp"
+#include "game/Story.hpp"
 #include "game/World.hpp"
 #include "platform/Art.hpp"
 #include "platform/Audio.hpp"
@@ -59,6 +60,7 @@ public:
         }
 
         controls_.configure(ctx.touchUi(), level().ink > 0.0f, !level().fruits.empty());
+        if (!focused) controls_.releaseAll();
         ControlState cs = focused ? controls_.update(ctx.input, paintMode_, dt) : ControlState{};
 
         if (cs.pausePressed && world_->status() == WorldStatus::Playing) {
@@ -66,7 +68,11 @@ public:
             ctx.go(Push{ScreenId::Pause});
             return;
         }
-        if (cs.hintPressed) hintAge_ = hintAge_ < kHintDuration ? kHintDuration : 0.0f;
+        if (cs.hintPressed) { // toggle the hint banner (skipping the chapter card)
+            const float start = story::startsChapter(index_) && deaths_ == 0 ? kCardTime : 0.3f;
+            const bool showing = hintAge_ >= start && hintAge_ < start + kHintDuration;
+            hintAge_ = showing ? start + kHintDuration : start;
+        }
         if (cs.restartPressed && world_->status() == WorldStatus::Playing) {
             restart(ctx);
             return;
@@ -135,12 +141,14 @@ public:
 
 private:
     static constexpr float kHintDuration = 7.0f;
+    static constexpr float kCardTime = 2.6f; ///< chapter title card length
 
     [[nodiscard]] const Level& level() const { return world_->level(); }
 
     void restart(AppContext& ctx) {
         world_ = std::make_unique<World>(*ctx.levels.at(index_).level);
         renderer_.setLevel(*world_, ctx.view.scale);
+        renderer_.setMood(story::moodForLevel(index_));
         paintMode_ = false;
         preview_.reset();
         completed_ = false;
@@ -307,10 +315,25 @@ private:
             }
         }
 
+        // Chapter card: a quiet title at the start of each chapter, then the hint.
+        // (Slower pacing on purpose: the game lets the player breathe first.)
+        const bool chapterStart = story::startsChapter(index_) && deaths_ == 0;
+        if (chapterStart && hintAge_ < kCardTime) {
+            const float a = std::min(clampv(hintAge_ / 0.6f, 0.0f, 1.0f),
+                                     clampv((kCardTime - hintAge_) / 0.6f, 0.0f, 1.0f));
+            const int c = story::chapterForLevel(index_);
+            std::snprintf(buf, sizeof buf, "Chapter %d", c + 1);
+            ui.text(buf, {640, 250}, 26, fade(pal::kDawn, a), Align::Center, true);
+            ui.text(story::chapters()[static_cast<std::size_t>(c)].title, {640, 286}, 56,
+                    fade(pal::kCream, a), Align::Center, true);
+            Ui::kitengeBand({640 - 160, 360, 320, 10}, c, time_);
+        }
+        const float hintStart = chapterStart ? kCardTime : 0.3f;
+
         // Hint banner: slides down at the start, tucks away after a few seconds.
         const float show =
-            ease::outCubic(clampv((hintAge_ - 0.3f) / 0.5f, 0.0f, 1.0f)) *
-            (1.0f - ease::inCubic(clampv((hintAge_ - kHintDuration) / 0.5f, 0.0f, 1.0f)));
+            ease::outCubic(clampv((hintAge_ - hintStart) / 0.5f, 0.0f, 1.0f)) *
+            (1.0f - ease::inCubic(clampv((hintAge_ - hintStart - kHintDuration) / 0.5f, 0.0f, 1.0f)));
         if (show > 0.01f && !level().hint.empty()) {
             const float w = 640;
             const float h = controls_.touchVisible() ? 96.0f : 120.0f;
